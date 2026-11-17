@@ -1,0 +1,31 @@
+{
+ "decision_also_checked": [
+  "display_projection_digest",
+  "exec_not_after"
+ ],
+ "decision_bound": [
+  "principal",
+  "act_type",
+  "act_hash",
+  "act_hash_alg",
+  "statement_id",
+  "nonce",
+  "not_after"
+ ],
+ "meta": {
+  "generator": "tools/gen_python_vectors.py",
+  "python": "3.12.3",
+  "reference": "requisition-aws",
+  "requisition_aws_tree": "d7c9330bbdf5d28edfa97d30f93647c94cfcfcf5",
+  "seed": 20261110,
+  "unicodedata": "15.0.0"
+ },
+ "statement_bound": [
+  "request_id",
+  "principal",
+  "act_type",
+  "act_hash",
+  "act_hash_alg",
+  "display_digest"
+ ]
+}

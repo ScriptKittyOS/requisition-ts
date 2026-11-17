@@ -1,0 +1,610 @@
+{
+ "cases": [
+  {
+   "message_hex": "7265717569736974696f6e206564323535313920706172697479",
+   "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+   "python": "accept",
+   "python_key_acceptable": true,
+   "signature_hex": "b2017870aacb106378b82b4d339a3a4801505f2abf0a93c1297e59778ad1519c18adbb5fd49f850427cfaf8c904fb2b624e892d74cbc135d8893965eecdc8608",
+   "ts_key_refused": false,
+   "what": "valid baseline"
+  },
+  {
+   "message_hex": "7265717569736974696f6e206564323535313920706172697479",
+   "public_key_hex": "0100000000000000000000000000000000000000000000000000000000000000",
+   "python": "accept",
+   "python_key_acceptable": false,
+   "signature_hex": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "ts_key_refused": true,
+   "what": "identity key, R=identity, S=0"
+  },
+  {
+   "message_hex": "7265717569736974696f6e206564323535313920706172697479",
+   "public_key_hex": "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+   "python": "reject",
+   "python_key_acceptable": false,
+   "signature_hex": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "ts_key_refused": true,
+   "what": "order-8 key, R=identity, S=0"
+  },
+  {
+   "message_hex": "7265717569736974696f6e206564323535313920706172697479",
+   "public_key_hex": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": "accept",
+   "python_key_acceptable": false,
+   "signature_hex": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "ts_key_refused": true,
+   "what": "non-canonical key y=p+1, R=identity, S=0"
+  },
+  {
+   "message_hex": "7265717569736974696f6e206564323535313920706172697479",
+   "public_key_hex": "0100000000000000000000000000000000000000000000000000000000000080",
+   "python": "accept",
+   "python_key_acceptable": false,
+   "signature_hex": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "ts_key_refused": true,
+   "what": "identity with the sign bit (x=0), R=identity, S=0"
+  },
+  {
+   "message_hex": "7265717569736974696f6e206564323535313920706172697479",
+   "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+   "python": "reject",
+   "python_key_acceptable": true,
+   "signature_hex": "b2017870aacb106378b82b4d339a3a4801505f2abf0a93c1297e59778ad1519c0581b1bcee02985cfd6ba72f6f4991cb24e892d74cbc135d8893965eecdc8618",
+   "ts_key_refused": false,
+   "what": "valid key, S+L"
+  },
+  {
+   "message_hex": "7265717569736974696f6e206564323535313920706172697479",
+   "public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+   "python": "reject",
+   "python_key_acceptable": true,
+   "signature_hex": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f18adbb5fd49f850427cfaf8c904fb2b624e892d74cbc135d8893965eecdc8608",
+   "ts_key_refused": false,
+   "what": "valid key, non-canonical R (y=p+1)"
+  }
+ ],
+ "cryptography": "41.0.7",
+ "key_acceptable": [
+  {
+   "public_key_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0000000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0100000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0100000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0200000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0200000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0300000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0300000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0400000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0400000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0500000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0500000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0600000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0600000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0700000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0700000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0800000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0800000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0900000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0900000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0a00000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0a00000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0b00000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0b00000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0c00000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0c00000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0d00000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0d00000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0e00000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0e00000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "0f00000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "0f00000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "1000000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "1000000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "1100000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "1100000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "1200000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "1200000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "1300000000000000000000000000000000000000000000000000000000000000",
+   "python": false
+  },
+  {
+   "public_key_hex": "1300000000000000000000000000000000000000000000000000000000000080",
+   "python": false
+  },
+  {
+   "public_key_hex": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "ebffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "ebffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "eaffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "eaffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "e9ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "e9ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "e8ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "e8ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "e7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "e7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "e6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "e6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "e5ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "e5ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "e4ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": true
+  },
+  {
+   "public_key_hex": "e4ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": true
+  },
+  {
+   "public_key_hex": "e3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "e3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "e2ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "e2ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "e1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "e1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "e0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "e0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "dfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "dfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "deffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "deffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "ddffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "ddffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "dcffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "dcffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "dbffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "dbffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "daffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "daffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "efffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "efffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "f0ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "f1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "f1ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "f2ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "f2ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "f3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "f3ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "f4ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "f4ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "f5ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "f5ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "f6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "f6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "f7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "f7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "f8ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "f8ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "f9ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "f9ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "faffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "faffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "fbffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "fbffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "fcffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "fcffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "fdffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "fdffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "feffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "feffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+   "python": false
+  },
+  {
+   "public_key_hex": "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+   "python": false
+  },
+  {
+   "public_key_hex": "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+   "python": false
+  },
+  {
+   "public_key_hex": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "python": false
+  },
+  {
+   "public_key_hex": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+   "python": true
+  },
+  {
+   "public_key_hex": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+   "python": true
+  },
+  {
+   "public_key_hex": "ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1",
+   "python": true
+  },
+  {
+   "public_key_hex": "ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333dbdabe7c",
+   "python": true
+  },
+  {
+   "public_key_hex": "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
+   "python": true
+  },
+  {
+   "public_key_hex": "8a875fff1eb38451577acd5afee405456568dd7c89e090863a0557bc7af49f17",
+   "python": true
+  },
+  {
+   "public_key_hex": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+   "python": true
+  },
+  {
+   "public_key_hex": "1398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+   "python": true
+  },
+  {
+   "public_key_hex": "fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+   "python": true
+  },
+  {
+   "public_key_hex": "43a72e714401762df66b68c26dfbdf2682aaec9f2474eca4613e424a0fbafd3c",
+   "python": true
+  },
+  {
+   "public_key_hex": "66be7e332c7a453332bd9d0a7f7db055f5c5ef1a06ada66d98b39fb6810c473a",
+   "python": true
+  },
+  {
+   "public_key_hex": "0b513ad9b4924015ca0902ed079044d3ac5dbec2306f06948c10da8eb6e39f2d",
+   "python": true
+  }
+ ],
+ "meta": {
+  "generator": "tools/gen_python_vectors.py",
+  "python": "3.12.3",
+  "reference": "requisition-aws",
+  "requisition_aws_tree": "d7c9330bbdf5d28edfa97d30f93647c94cfcfcf5",
+  "seed": 20261110,
+  "unicodedata": "15.0.0"
+ }
+}

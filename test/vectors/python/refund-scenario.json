@@ -1,0 +1,101 @@
+{
+ "idempotency_keys": [
+  {
+   "key": "135f17a475a61afdeeaf3759ad2e45ad1c7abb192395abe47e41fc8e395dc1a9",
+   "parts": [
+    "a",
+    1
+   ]
+  },
+  {
+   "key": "1d48e4958ca56ea7ec8502862be0c1db6acd6cc6fd4f91c4ecab0386105b066a",
+   "parts": [
+    "a",
+    "1"
+   ]
+  },
+  {
+   "key": "2010945388e2de98f5651051478912aa4ff38bb13a2cdb1a2c257bb97fbf98ff",
+   "parts": [
+    1,
+    "a"
+   ]
+  },
+  {
+   "key": "30e9252f5fbdb03ab70adc23bb738b221badbf151b3b2c38df5d46d6c623f745",
+   "parts": [
+    "gw",
+    "sess",
+    7,
+    "h"
+   ]
+  },
+  {
+   "key": "a2bdc65d7a80196dc25b404cf6a156ded476f54353a7a3bbe8d3f5d7b4e19969",
+   "parts": [
+    "gw",
+    "sess",
+    "7",
+    "h"
+   ]
+  },
+  {
+   "key": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "parts": []
+  }
+ ],
+ "meta": {
+  "generator": "tools/gen_python_vectors.py",
+  "python": "3.12.3",
+  "reference": "requisition-aws",
+  "requisition_aws_tree": "d7c9330bbdf5d28edfa97d30f93647c94cfcfcf5",
+  "seed": 20261110,
+  "unicodedata": "15.0.0"
+ },
+ "scenario": {
+  "act_hash": "6ec5bafaa090e28bc540032a1e89629b9fc1094a37a5e0f31419b55ff4a20dc30f39bee19d89ca59772c76053218d217",
+  "act_hash_alg": "sha384+canonical_payload.v3",
+  "act_type": "payments.refund_send",
+  "arguments_object": {
+   "agent": "refund-agent",
+   "args": {
+    "account": "acct-7781",
+    "amount_minor": 1250,
+    "currency": "USD",
+    "reason": "duplicate charge"
+   },
+   "session": "s-1",
+   "tool": "payments.refund_send"
+  },
+  "decision_receipt_hash": "6666666666666666666666666666666666666666666666666666666666666666",
+  "display_digest": "a950441b1ffc2f1ef00286f913848919319f52cb1127eefa075b0d3ee0754169",
+  "execute_body_b64": "eyJhY3RfaGFzaCI6IjZlYzViYWZhYTA5MGUyOGJjNTQwMDMyYTFlODk2MjliOWZjMTA5NGEzN2E1ZTBmMzE0MTliNTVmZjRhMjBkYzMwZjM5YmVlMTlkODljYTU5NzcyYzc2MDUzMjE4ZDIxNyIsImFjdF9oYXNoX2FsZyI6InNoYTM4NCtjYW5vbmljYWxfcGF5bG9hZC52MyIsImFjdF90eXBlIjoicGF5bWVudHMucmVmdW5kX3NlbmQiLCJkaXNwbGF5X3Byb2plY3Rpb24iOnsiYWdlbnQiOiJyZWZ1bmQtYWdlbnQiLCJhcmdzIjp7ImFjY291bnQiOiJhY2N0LTc3ODEiLCJhbW91bnRfbWlub3IiOjEyNTAsImN1cnJlbmN5IjoiVVNEIiwicmVhc29uIjoiZHVwbGljYXRlIGNoYXJnZSJ9LCJzZXNzaW9uIjoicy0xIiwidG9vbCI6InBheW1lbnRzLnJlZnVuZF9zZW5kIn0sIm5vbmNlIjoiOWY3MzM1M2ZiMWZmNzg4YjBjNzZkMGUxN2YyZTQzMDIxMTM2M2VkZGYxODEwOWYzZmQ4NDdiM2FjNjg3MjFjNSIsIm5vdF9hZnRlciI6IjIwMjYtMTEtMDlUMTI6MDI6MDBaIiwicHJpbmNpcGFsIjoicnFwXzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIiwic3RhdGVtZW50X2lkIjoiNTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NSJ9",
+  "nonce": "9f73353fb1ff788b0c76d0e17f2e430211363eddf18109f3fd847b3ac68721c5",
+  "nonce_parts": [
+   "agentcore-mcp-target",
+   "target-1",
+   "",
+   7,
+   "6ec5bafaa090e28bc540032a1e89629b9fc1094a37a5e0f31419b55ff4a20dc30f39bee19d89ca59772c76053218d217"
+  ],
+  "not_after": "2026-11-09T12:02:00Z",
+  "outcome_body_b64": "eyJkZWNpc2lvbl9yZWNlaXB0X2hhc2giOiI2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2Iiwib3V0Y29tZSI6InN1Y2NlZWRlZCIsInByaW5jaXBhbCI6InJxcF8wMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCIsInJlc3VsdF9kaWdlc3QiOiI0YjIyOTUxYWNlYzVlYzQ5YjQ4OTA2NDEzZTcxYWQ5MjEzMTZjZDFkNTJiOTMzNTYyOTAyZDFjNGNlMjlkMWJkIiwic3RhdGVtZW50X2lkIjoiNTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NSJ9",
+  "outcome_body_failed_b64": "eyJkZWNpc2lvbl9yZWNlaXB0X2hhc2giOiI2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2IiwiZGV0YWlsX2NvZGUiOiJ0b29sX2Vycm9yIiwib3V0Y29tZSI6ImZhaWxlZCIsInByaW5jaXBhbCI6InJxcF8wMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCIsInJlc3VsdF9kaWdlc3QiOiI0YjIyOTUxYWNlYzVlYzQ5YjQ4OTA2NDEzZTcxYWQ5MjEzMTZjZDFkNTJiOTMzNTYyOTAyZDFjNGNlMjlkMWJkIiwic3RhdGVtZW50X2lkIjoiNTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NSJ9",
+  "preimage_b64": "eyJhY3RfdHlwZSI6InBheW1lbnRzLnJlZnVuZF9zZW5kIiwiYWdlbnQiOiJyZWZ1bmQtYWdlbnQiLCJhcmdzIjp7ImFjY291bnQiOiJhY2N0LTc3ODEiLCJhbW91bnRfbWlub3IiOjEyNTAsImN1cnJlbmN5IjoiVVNEIiwicmVhc29uIjoiZHVwbGljYXRlIGNoYXJnZSJ9LCJzZXNzaW9uIjoicy0xIiwidG9vbCI6InBheW1lbnRzLnJlZnVuZF9zZW5kIn0=",
+  "principal": "rqp_00000000000000000000000000000000",
+  "propose_body_b64": "eyJhY3RfaGFzaCI6IjZlYzViYWZhYTA5MGUyOGJjNTQwMDMyYTFlODk2MjliOWZjMTA5NGEzN2E1ZTBmMzE0MTliNTVmZjRhMjBkYzMwZjM5YmVlMTlkODljYTU5NzcyYzc2MDUzMjE4ZDIxNyIsImFjdF9oYXNoX2FsZyI6InNoYTM4NCtjYW5vbmljYWxfcGF5bG9hZC52MyIsImFjdF90eXBlIjoicGF5bWVudHMucmVmdW5kX3NlbmQiLCJkaXNwbGF5Ijp7ImFnZW50IjoicmVmdW5kLWFnZW50IiwiYXJncyI6eyJhY2NvdW50IjoiYWNjdC03NzgxIiwiYW1vdW50X21pbm9yIjoxMjUwLCJjdXJyZW5jeSI6IlVTRCIsInJlYXNvbiI6ImR1cGxpY2F0ZSBjaGFyZ2UifSwic2Vzc2lvbiI6InMtMSIsInRvb2wiOiJwYXltZW50cy5yZWZ1bmRfc2VuZCJ9LCJwcmluY2lwYWwiOiJycXBfMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAifQ==",
+  "propose_body_with_key_b64": "eyJhY3RfaGFzaCI6IjZlYzViYWZhYTA5MGUyOGJjNTQwMDMyYTFlODk2MjliOWZjMTA5NGEzN2E1ZTBmMzE0MTliNTVmZjRhMjBkYzMwZjM5YmVlMTlkODljYTU5NzcyYzc2MDUzMjE4ZDIxNyIsImFjdF9oYXNoX2FsZyI6InNoYTM4NCtjYW5vbmljYWxfcGF5bG9hZC52MyIsImFjdF90eXBlIjoicGF5bWVudHMucmVmdW5kX3NlbmQiLCJkaXNwbGF5Ijp7ImFnZW50IjoicmVmdW5kLWFnZW50IiwiYXJncyI6eyJhY2NvdW50IjoiYWNjdC03NzgxIiwiYW1vdW50X21pbm9yIjoxMjUwLCJjdXJyZW5jeSI6IlVTRCIsInJlYXNvbiI6ImR1cGxpY2F0ZSBjaGFyZ2UifSwic2Vzc2lvbiI6InMtMSIsInRvb2wiOiJwYXltZW50cy5yZWZ1bmRfc2VuZCJ9LCJpZGVtcG90ZW5jeV9rZXkiOiI2NTk1MWQ1YmNlY2Q5MWE2ZDA5NjhhOTlkY2RkM2U1NmMyM2Q0NTA0NzRkMGMyMDcwMGVhNGJkYTJmYjdmNDJlIiwicHJpbmNpcGFsIjoicnFwXzAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwIn0=",
+  "propose_idempotency_key": "65951d5bcecd91a6d0968a99dcdd3e56c23d450474d0c20700ea4bda2fb7f42e",
+  "propose_token": "0123456789abcdef",
+  "result_digest": "4b22951acec5ec49b48906413e71ad921316cd1d52b933562902d1c4ce29d1bd",
+  "result_digest_of_object": "33afabc9929cf39f69f59a9958997ec6d57ad449b00a44e3b3e7d581877be27b",
+  "result_text": "refund sent: 1250 USD to acct-7781",
+  "statement_id": "5555555555555555555555555555555555555555555555555555555555555555",
+  "tool_args": {
+   "account": "acct-7781",
+   "amount_minor": 1250,
+   "currency": "USD",
+   "reason": "duplicate charge"
+  }
+ }
+}

@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
+// Targeted mutants on the fence (store admit), claim-before-forward (the proxy) and the verifiers
+// (verify.ts, gate.ts checks, keys.ts, pq.ts). Each mutant: a fresh copy of the tree (node_modules
+// symlinked), ONE exact text substitution (it must occur exactly once), then the named test files; the
+// mutant is KILLED when they fail. Usage: node tools/run_mutants.ts <scratch dir> [report file] [ids,comma,separated]
+import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+type Mutant = { id: string; file: string; find: string; replace: string; tests: string[]; why: string };
+
+const STORE = ["test/store.test.ts"];
+const PROXY = ["test/mcp-proxy.test.ts", "test/mcp-transports.test.ts"];
+const G2T = ["test/catalog.test.ts", "test/mcp-proxy-g2.test.ts", "test/canonical.test.ts", "test/json.test.ts"];
+const VERIFY = ["test/pq-keys-verify.test.ts", "test/gate.test.ts", "test/bound-parity.test.ts", "test/mcp-proxy.test.ts"];
+
+const MUTANTS: Mutant[] = [
+  // --- admit (F1) ---
+  { id: "A1", file: "src/store.ts", find: "if (held !== null && held.receipt_hash !== record.receipt_hash) {", replace: "if (false) {", tests: STORE, why: "equivocation never detected" },
+  { id: "A2", file: "src/store.ts", find: 'if (this.read("approvals", approval) !== null) return', replace: "if (false) return", tests: STORE, why: "a spent approval admitted again" },
+  { id: "A3", file: "src/store.ts", find: 'if (this.read("ran", statementId) !== null) return', replace: "if (false) return", tests: STORE, why: "a run statement admitted again" },
+  { id: "A4", file: "src/store.ts", find: "if (!approval) return { code: APPROVAL_UNKNOWN", replace: "if (false) return { code: APPROVAL_UNKNOWN", tests: STORE, why: "an unknown approval admitted" },
+  { id: "A5", file: "src/store.ts", find: 'this.write("approvals", approval,', replace: 'void (approval as unknown), ((..._: unknown[]) => {})("approvals", approval,', tests: STORE, why: "the approval spend not written" },
+  { id: "A6", file: "src/store.ts", find: "if (!known) this.write(\"positions\"", replace: "if (!known && !o.spend) this.write(\"positions\"", tests: STORE, why: "the position not kept with a spend" },
+  { id: "A7", file: "src/store.ts", find: 'this.db.exec("PRAGMA synchronous=FULL");', replace: 'this.db.exec("PRAGMA synchronous=NORMAL");', tests: STORE, why: "no fsync on commit" },
+  { id: "A8", file: "src/store.ts", find: 'this.db.exec("BEGIN IMMEDIATE");', replace: 'this.db.exec("BEGIN DEFERRED");', tests: STORE, why: "no write lock at transaction start" },
+  { id: "A9", file: "src/store.ts", find: "this.write(\"statement_approvals\", record.receipt_hash, md.approval_request_id);", replace: "void 0;", tests: STORE, why: "the statement's approval not remembered" },
+  { id: "A10", file: "src/store.ts", find: "closeSync(openSync(this.path, FS.O_CREAT | FS.O_EXCL | FS.O_WRONLY, 0o600));", replace: "closeSync(openSync(this.path, FS.O_CREAT | FS.O_EXCL | FS.O_WRONLY, 0o644));", tests: STORE, why: "the store file world-readable" },
+  { id: "A11", file: "src/store.ts", find: 'try { this.db.exec("ROLLBACK"); } catch { /* nothing to roll back */ }\n      throw error;', replace: 'try { this.db.exec("COMMIT"); } catch { /* nothing to roll back */ }\n      throw error;', tests: STORE, why: "a failed transaction committed" },
+  // --- claim before forward (the proxy) ---
+  { id: "C1", file: "src/mcp/proxy.ts", find: 'gate.claim(decision, null, { tool: name, key, form: "mcp-proxy" });', replace: "void 0;", tests: PROXY, why: "no single-use claim" },
+  { id: "C2", file: "src/mcp/proxy.ts", find: 'gate.claim(decision, null, { tool: name, key, form: "mcp-proxy" });', replace: 'try { gate.claim(decision, null, { tool: name, key, form: "mcp-proxy" }); } catch { /* swallowed */ }', tests: PROXY, why: "a refused claim forwarded anyway" },
+  { id: "C3", file: "src/mcp/proxy.ts", find: "if (!gate.runnable(decision)) return", replace: "if (false) return", tests: PROXY, why: "an allow past exec_not_after forwarded" },
+  { id: "C4", file: "src/mcp/proxy.ts", find: "if (!decision.allowed) {", replace: "if (false) {", tests: PROXY, why: "a signed deny forwarded" },
+  { id: "C5", file: "src/mcp/proxy.ts", find: "if (done !== null) return this.answerDone(key, done, meta);", replace: "void done;", tests: PROXY, why: "a retry not answered from the stored result" },
+  { id: "C6", file: "src/mcp/proxy.ts", find: "if (until !== null && this.o.gate.now().getTime() < until.getTime()) {", replace: "if (true) {", tests: PROXY, why: "replay never bounded" },
+  { id: "C7", file: "src/mcp/proxy.ts", find: "if (flight.cancelled) {", replace: "if (false) {", tests: PROXY, why: "a cancelled call answered" },
+  { id: "C8", file: "src/mcp/proxy.ts", find: 'store.createIfAbsent("target_results", key, { state: "forwarding", statement_id: decision.statementId });', replace: "void 0;", tests: PROXY, why: "no forwarding mark: an unknown outcome is forwarded again" },
+  { id: "C9", file: "src/mcp/proxy.ts", find: "const forwardedArgs = JSON.parse(encode(toolArgs).toString(\"utf8\"));", replace: "const forwardedArgs = { ...toolArgs, amount_minor: 1 };", tests: PROXY, why: "forwarded arguments differ from the approved ones" },
+  { id: "C10", file: "src/mcp/proxy.ts", find: "if (definition !== null && definition.params === null) {", replace: "if (false) {", tests: PROXY, why: "an invalid x-mcp-header tool called" },
+  // --- verify ---
+  { id: "V1", file: "src/verify.ts", find: 'if (status === "signed") {\n      res.pqWhy = "stripped";', replace: 'if (false) {\n      res.pqWhy = "stripped";', tests: VERIFY, why: "verifyRecord: a stripped co-signature passes" },
+  { id: "V2", file: "src/verify.ts", find: "if (o.requirePq) res.failures.push", replace: "if (false) res.failures.push", tests: VERIFY, why: "verifyRecord: require-PQ ignored" },
+  { id: "V3", file: "src/verify.ts", find: "} else if (cos.signed_payload !== record.signed_payload || cos.receipt_hash !== record.receipt_hash) {", replace: "} else if (false) {", tests: VERIFY, why: "verifyRecord: a co-signature over other bytes" },
+  { id: "V4", file: "src/verify.ts", find: "!== record.receipt_hash) res.failures.push", replace: "!== record.receipt_hash && false) res.failures.push", tests: VERIFY, why: "verifyRecord: receipt_hash unchecked" },
+  { id: "V5", file: "src/verify.ts", find: "res.binding = wrong.length ? \"mismatch\" : \"ok\";\n    if (wrong.length)", replace: "res.binding = \"ok\";\n    if (false)", tests: VERIFY, why: "verifyRecord: binding unchecked" },
+  { id: "V6", file: "src/gate.ts", find: "const wrong: string[] = DECISION_BOUND.filter((k) => md[k] !== sent[k]);", replace: "const wrong: string[] = [];", tests: VERIFY, why: "gate: decision bound members unchecked" },
+  { id: "V7", file: "src/gate.ts", find: "const wrong = Object.keys(expected).filter((k) => md[k] !== expected[k]);", replace: "const wrong: string[] = [];", tests: VERIFY, why: "gate: statement bound members unchecked" },
+  { id: "V8", file: "src/gate.ts", find: "if (this.keys !== null && !this.keys.verify(envelope)) throw new RecordInvalid(\"statement signature", replace: "if (false) throw new RecordInvalid(\"statement signature", tests: VERIFY, why: "gate: statement signature unchecked" },
+  { id: "V9", file: "src/gate.ts", find: "if (!this.keys.verify(envelope)) throw new RecordInvalid(\"decision signature", replace: "if (false) throw new RecordInvalid(\"decision signature", tests: VERIFY, why: "gate: decision signature unchecked" },
+  { id: "V10", file: "src/gate.ts", find: "if (status === \"signed\") throw new RecordInvalid(\"the record says it is co-signed", replace: "if (false) throw new RecordInvalid(\"the record says it is co-signed", tests: VERIFY, why: "gate: a stripped co-signature passes" },
+  { id: "V11", file: "src/gate.ts", find: "if (this.requirePq && !primaryPq) throw", replace: "if (false) throw", tests: VERIFY, why: "gate: require-PQ ignored" },
+  { id: "V12", file: "src/gate.ts", find: "if (md.exec_not_after !== response.exec_not_after || parseInstant(md.exec_not_after) === null) throw", replace: "if (false) throw", tests: VERIFY, why: "gate: an allow without exec_not_after" },
+  { id: "V13", file: "src/gate.ts", find: "if (md.verdict !== response.verdict || (md.code ?? null) !== (response.code ?? null)) throw", replace: "if (false) throw", tests: VERIFY, why: "gate: an unsigned verdict trusted" },
+  { id: "V14", file: "src/keys.ts", find: "return rawPublicKey.length === 32 && !ed25519.Point.fromBytes(Uint8Array.from(rawPublicKey), false).isSmallOrder();", replace: "return rawPublicKey.length === 32;", tests: VERIFY, why: "keys: small-order and non-canonical keys accepted" },
+  { id: "V15", file: "src/keys.ts", find: "if (raw.length !== (pq ? MLDSA87_PUBLIC_BYTES : 32) || sha256hex(raw) !== entry.public_key_fingerprint) continue;", replace: "if (raw.length !== (pq ? MLDSA87_PUBLIC_BYTES : 32)) continue;", tests: VERIFY, why: "keys: fingerprint unchecked" },
+  { id: "V16", file: "src/keys.ts", find: "if (!(pq ? [\"active\"] : [\"active\", \"retired\"]).includes(entry.status)) continue;", replace: "if (false) continue;", tests: VERIFY, why: "keys: a retired ML-DSA-87 key accepted" },
+  { id: "V17", file: "src/pq.ts", find: "if (got !== pinned) throw new PinnedTreeChanged", replace: "if (false) throw new PinnedTreeChanged", tests: VERIFY, why: "pq: another noble tree trusted" },
+  { id: "V18", file: "src/pq.ts", find: "  } catch {\n    return false;\n  }", replace: "  } catch (e) {\n    throw e;\n  }", tests: VERIFY, why: "pq: a noble throw escapes instead of false" },
+  // --- store file mode and settings, the pinned tree, transports ---
+  { id: "R1", file: "src/store.ts", find: "if (mode & 0o077) throw new StoreError", replace: "if (false) throw new StoreError", tests: STORE, why: "a store file wider than 0600 opened" },
+  { id: "R2", file: "src/store.ts", find: "      checkPragmas(this.pragmas());\n", replace: "      void 0;\n", tests: STORE, why: "settings never read back" },
+  { id: "R3", file: "src/store.ts", find: 'if (p.journal_mode !== "wal") throw', replace: "if (false) throw", tests: STORE, why: "a non-WAL journal accepted" },
+  { id: "R4", file: "src/keys.ts", find: "  ensureTree(); // @noble/curves", replace: "  // @noble/curves", tests: VERIFY, why: "keys screened before the tree check" },
+  { id: "R5", file: "src/pq.ts", find: "return NOBLE_PACKAGES.map((pkg) => dirname(fileURLToPath(import.meta.resolve(`${pkg}/utils.js`))));", replace: "return NOBLE_PACKAGES.map(() => dirname(fileURLToPath(import.meta.resolve(\"@noble/hashes/utils.js\"))));", tests: VERIFY, why: "the digest over the wrong directories" },
+  { id: "R6", file: "src/mcp/upstream.ts", find: 'if (nl === buffer.length - 1 && buffer[nl] === "\\r") break;', replace: "void 0;", tests: PROXY, why: "a CRLF split across chunks dispatches early" },
+  { id: "R7", file: "src/mcp/http.ts", find: 'if ("id" in msg && o.signal) {', replace: "if (false) {", tests: PROXY, why: "an HTTP disconnect is not a cancellation" },
+  { id: "R8", file: "src/mcp/stdio.ts", find: "    const written: Promise<void> = answer.then(", replace: "    await answer;\n    const written: Promise<void> = answer.then(", tests: PROXY, why: "stdio answers held in input order" },
+  // --- G2: the digest, the drift refusal, recompute-now, the marks ---
+  { id: "G1", file: "src/catalog.ts", find: 'export const MEMBERS = ["name", "title", "description", "inputSchema", "outputSchema", "annotations"] as const;', replace: 'export const MEMBERS = ["name", "title", "inputSchema", "outputSchema", "annotations"] as const;', tests: G2T, why: "digest: the description not covered" },
+  { id: "G2", file: "src/catalog.ts", find: 'return createHash("sha384").update(encoded).digest("hex");', replace: 'return createHash("sha256").update(encoded).digest("hex");', tests: G2T, why: "digest: another hash" },
+  { id: "G3", file: "src/catalog.ts", find: "for (const k of MEMBERS) if (Object.prototype.hasOwnProperty.call(definition, k)) view[k] = definition[k];", replace: "for (const k of Object.keys(definition)) view[k] = definition[k];", tests: G2T, why: "digest: every member, not the six" },
+  { id: "G4", file: "src/mcp/proxy.ts", find: 'return toolDigest(definition) === pin ? null : "catalog_drift";', replace: "return toolDigest(definition) === pin ? null : null;", tests: G2T, why: "drift: a different digest accepted" },
+  { id: "G5", file: "src/mcp/proxy.ts", find: "const refused = await this.catalogRefusal(binding, true);", replace: "const refused: string | null = null;", tests: G2T, why: "drift: no check before propose" },
+  { id: "G6", file: "src/mcp/proxy.ts", find: "const drift = binding ? await this.catalogRefusal(binding, true) : null;", replace: "const drift: string | null = null;", tests: G2T, why: "recompute: no check before forwarding" },
+  { id: "G7", file: "src/mcp/proxy.ts", find: "const drift = binding ? await this.catalogRefusal(binding, true) : null;", replace: "const drift = binding ? await this.catalogRefusal(binding, false) : null;", tests: G2T, why: "recompute: the cached definition, not the current one" },
+  { id: "G8", file: "src/mcp/proxy.ts", find: 'if (code !== "catalog_pin_absent") this.mark(binding.toolName, binding.pin, code);', replace: "void 0;", tests: G2T, why: "marks: a drifted listing not marked" },
+  { id: "G9", file: "src/mcp/proxy.ts", find: "const marked = this.marked(binding.toolName, binding.pin);", replace: "const marked: string | null = null;", tests: G2T, why: "marks: a marked tool called" },
+  { id: "G10", file: "src/mcp/proxy.ts", find: "argumentsObject(this.o.agentName, this.o.session, binding.actType, toolArgs, binding.pin)", replace: "argumentsObject(this.o.agentName, this.o.session, binding.actType, toolArgs)", tests: G2T, why: "the pin not in the approved act" },
+  { id: "G11", file: "src/json.ts", find: "if (!Number.isFinite(Number(lexeme))) fail(", replace: "if (false) fail(", tests: G2T, why: "1e400 accepted at parse" },
+  { id: "G12", file: "src/mcp/proxy.ts", find: 'return idempotencyKey("requisition-ts/catalog-mark", this.o.proxyId, toolName, pin);', replace: 'return idempotencyKey("requisition-ts/catalog-mark", this.o.proxyId, toolName);', tests: G2T, why: "marks: not keyed by pin (a re-pin blocked)" },
+  { id: "G13", file: "src/mcp/proxy.ts", find: "const refused = await this.catalogRefusal(binding, true);", replace: "const refused = await this.catalogRefusal(binding, false);", tests: G2T, why: "the call checks a cached listing, not the current one" },
+  { id: "G14", file: "src/mcp/proxy.ts", find: "if (!isPlainObject(mark) || mark.proxy_id !== proxyId || mark.tool !== tool) continue;", replace: "if (!isPlainObject(mark)) continue;", tests: G2T, why: "clear: another proxy's marks cleared" },
+];
+
+const only = process.argv[4] ? new Set(process.argv[4].split(",")) : null;
+const scratch = process.argv[2];
+if (!scratch) { console.error("usage: node tools/run_mutants.ts <scratch dir> [report]"); process.exit(2); }
+mkdirSync(scratch, { recursive: true });
+const lines: string[] = [];
+let killed = 0;
+for (const m of MUTANTS.filter((x) => !only || only.has(x.id))) {
+  const dir = join(scratch, m.id);
+  if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+  cpSync(ROOT, dir, { recursive: true, filter: (src) => !src.includes("/node_modules") && !src.includes("/.git") });
+  symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
+  const path = join(dir, m.file);
+  const text = readFileSync(path, "utf8");
+  const n = text.split(m.find).length - 1;
+  if (n !== 1) { lines.push(`${m.id} INVALID (the text occurs ${n} times) ${m.why}`); continue; }
+  writeFileSync(path, text.replace(m.find, m.replace));
+  const r = spawnSync(process.execPath, ["--test", "--test-timeout=30000", "--test-reporter=tap", ...m.tests], { cwd: dir, encoding: "utf8", timeout: 300_000 });
+  const dead = r.status !== 0;
+  if (dead) killed++;
+  const out = r.stdout + r.stderr;
+  const failing = out.match(/^# fail (\d+)/m)?.[1] ?? "?";
+  // name the tests that killed it (leaf failures only, not the file-level summaries)
+  const names = [...out.matchAll(/^\s*not ok \d+ - (.+)$/gm)].map((x) => x[1]).filter((n) => !n.startsWith("test/") && !n.endsWith(".ts"));
+  lines.push(`${m.id} ${dead ? "KILLED" : "SURVIVED"} (${failing} failing) ${m.file}: ${m.why}` + (names.length ? `\n    by: ${names.slice(0, 4).join(" | ")}` : ""));
+  console.log(lines.at(-1));
+  rmSync(dir, { recursive: true, force: true });
+}
+const ran = MUTANTS.filter((x) => !only || only.has(x.id)).length;
+lines.push(`${killed}/${ran} killed`);
+console.log(lines.at(-1));
+if (process.argv[3]) writeFileSync(process.argv[3], lines.join("\n") + "\n");
+process.exit(killed === ran ? 0 : 1);

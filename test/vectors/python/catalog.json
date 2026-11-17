@@ -1,0 +1,169 @@
+{
+ "digests": [
+  {
+   "definition_json": "{\"name\":\"payments_refund_send\",\"title\":\"Send a refund\",\"description\":\"Refund a customer's payment.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"amount_minor\":{\"type\":\"integer\"},\"currency\":{\"type\":\"string\"},\"account\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"amount_minor\",\"currency\",\"account\",\"reason\"]}}",
+   "digest": "e8be3cb39ba815ffc3588eaecee8dab797806e030d24aa634ca2bbd94a40bb1927bd9cef18e182340e676c3923bddd76",
+   "view_b64": "eyJkZXNjcmlwdGlvbiI6IlJlZnVuZCBhIGN1c3RvbWVyJ3MgcGF5bWVudC4iLCJpbnB1dFNjaGVtYSI6eyJwcm9wZXJ0aWVzIjp7ImFjY291bnQiOnsidHlwZSI6InN0cmluZyJ9LCJhbW91bnRfbWlub3IiOnsidHlwZSI6ImludGVnZXIifSwiY3VycmVuY3kiOnsidHlwZSI6InN0cmluZyJ9LCJyZWFzb24iOnsidHlwZSI6InN0cmluZyJ9fSwicmVxdWlyZWQiOlsiYW1vdW50X21pbm9yIiwiY3VycmVuY3kiLCJhY2NvdW50IiwicmVhc29uIl0sInR5cGUiOiJvYmplY3QifSwibmFtZSI6InBheW1lbnRzX3JlZnVuZF9zZW5kIiwidGl0bGUiOiJTZW5kIGEgcmVmdW5kIn0="
+  },
+  {
+   "definition_json": "{\"name\":\"t\",\"title\":\"T\",\"description\":\"does t\",\"inputSchema\":{\"type\":\"object\"},\"outputSchema\":{\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":false},\"icons\":[{\"src\":\"x\"}],\"_meta\":{\"x\":1}}",
+   "digest": "a9ebea2611e0f0ee73fc9d07a0e9c90e546d3c36338bc2bd435132e99bb0440700c7bd2b785313f6b7e9bed99c93b1a0",
+   "view_b64": "eyJhbm5vdGF0aW9ucyI6eyJyZWFkT25seUhpbnQiOmZhbHNlfSwiZGVzY3JpcHRpb24iOiJkb2VzIHQiLCJpbnB1dFNjaGVtYSI6eyJ0eXBlIjoib2JqZWN0In0sIm5hbWUiOiJ0Iiwib3V0cHV0U2NoZW1hIjp7InR5cGUiOiJvYmplY3QifSwidGl0bGUiOiJUIn0="
+  },
+  {
+   "definition_json": "{\"name\":\"t\",\"description\":\"does t\"}",
+   "digest": "6aaa364ee948fae9469f51a377129f2f20748fae976bc4c2b4cdc40cb89eb94de145bced70fc4b05b265583f6db7f5d7",
+   "view_b64": "eyJkZXNjcmlwdGlvbiI6ImRvZXMgdCIsIm5hbWUiOiJ0In0="
+  },
+  {
+   "definition_json": "{\"name\":\"t\",\"description\":\"does t.\"}",
+   "digest": "6cabddd3dff5e89e9cefd4d539761146a59a5e1b58e74de45f0585228b4fdf162f8d5aaad5ae98cf86735e6e3fc881ff",
+   "view_b64": "eyJkZXNjcmlwdGlvbiI6ImRvZXMgdC4iLCJuYW1lIjoidCJ9"
+  },
+  {
+   "definition_json": "{\"name\":\"t\",\"description\":\"caf\\u00e9 \\u2028 \\ud83d\\ude02 \\u0001\"}",
+   "digest": "2350fa1eb96be5c796e1ee977ec4f056a10ce006591b6549a5797d18890673c1dbf49c2d36d012e92464f173511d3916",
+   "view_b64": "eyJkZXNjcmlwdGlvbiI6ImNhZsOpIOKAqCDwn5iCIFx1MDAwMSIsIm5hbWUiOiJ0In0="
+  },
+  {
+   "definition_json": "{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"number\",\"minimum\":0.5}}}}",
+   "refusal": "catalog_unencodable"
+  },
+  {
+   "definition_json": "{\"name\":\"t\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\",\"maximum\":1e2}}}}",
+   "refusal": "catalog_unencodable"
+  },
+  {
+   "definition_json": "{\"description\":\"no name\"}",
+   "refusal": "catalog_unreadable"
+  },
+  {
+   "definition_json": "[1]",
+   "refusal": "catalog_unreadable"
+  },
+  {
+   "definition_json": "{\"name\":1}",
+   "refusal": "catalog_unreadable"
+  },
+  {
+   "definition_json": "{\"name\":\"t\",\"annotations\":{\"title\":\"A\",\"destructiveHint\":true,\"idempotentHint\":false}}",
+   "digest": "573bcd802b85297cdcad19e252245cc1aebf6f1197482ad85b782fbb67a2434972cb91add29f09536942b39e088f0d17",
+   "view_b64": "eyJhbm5vdGF0aW9ucyI6eyJkZXN0cnVjdGl2ZUhpbnQiOnRydWUsImlkZW1wb3RlbnRIaW50IjpmYWxzZSwidGl0bGUiOiJBIn0sIm5hbWUiOiJ0In0="
+  }
+ ],
+ "members": [
+  "name",
+  "title",
+  "description",
+  "inputSchema",
+  "outputSchema",
+  "annotations"
+ ],
+ "meta": {
+  "generator": "tools/gen_python_vectors.py",
+  "python": "3.12.3",
+  "reference": "requisition-aws",
+  "requisition_aws_tree": "d7c9330bbdf5d28edfa97d30f93647c94cfcfcf5",
+  "seed": 20261110,
+  "unicodedata": "15.0.0"
+ },
+ "pinned_digests": [
+  "e8be3cb39ba815ffc3588eaecee8dab797806e030d24aa634ca2bbd94a40bb1927bd9cef18e182340e676c3923bddd76",
+  "abababababababababababababababababababababababababababababababababababababababababababababababab"
+ ],
+ "pinned_refusal": "a tool_digest member must be an enum of digests",
+ "schema_v2": [
+  {
+   "max_length": 64,
+   "min_length": 1,
+   "path": "agent",
+   "required": true,
+   "type": "s"
+  },
+  {
+   "max_length": 64,
+   "min_length": 1,
+   "path": "session",
+   "required": true,
+   "type": "s"
+  },
+  {
+   "path": "tool",
+   "required": true,
+   "type": "enum",
+   "values": [
+    "payments.refund_send_v2"
+   ]
+  },
+  {
+   "path": "args",
+   "required": true,
+   "type": "obj"
+  },
+  {
+   "max": 100000000,
+   "min": 1,
+   "path": "args.amount_minor",
+   "required": true,
+   "type": "i"
+  },
+  {
+   "path": "args.currency",
+   "required": true,
+   "type": "enum",
+   "values": [
+    "USD",
+    "EUR",
+    "GBP"
+   ]
+  },
+  {
+   "max_length": 64,
+   "min_length": 1,
+   "path": "args.account",
+   "required": true,
+   "type": "s"
+  },
+  {
+   "max_length": 200,
+   "min_length": 1,
+   "path": "args.reason",
+   "required": true,
+   "type": "s"
+  },
+  {
+   "path": "tool_digest",
+   "required": true,
+   "type": "enum",
+   "values": [
+    "e8be3cb39ba815ffc3588eaecee8dab797806e030d24aa634ca2bbd94a40bb1927bd9cef18e182340e676c3923bddd76",
+    "abababababababababababababababababababababababababababababababababababababababababababababababab"
+   ]
+  }
+ ],
+ "v2_scenario": {
+  "act_hash": "9b4cd0417cf33caaabd3d5c4706ea199241c97d70dbd8d12071559de8d45040b465fd478b9613cce44d4de776880ab60",
+  "act_type": "payments.refund_send_v2",
+  "arguments_object": {
+   "agent": "refund-agent",
+   "args": {
+    "account": "acct-7781",
+    "amount_minor": 1250,
+    "currency": "USD",
+    "reason": "duplicate charge"
+   },
+   "session": "s-1",
+   "tool": "payments.refund_send_v2",
+   "tool_digest": "e8be3cb39ba815ffc3588eaecee8dab797806e030d24aa634ca2bbd94a40bb1927bd9cef18e182340e676c3923bddd76"
+  },
+  "display_digest": "8094b91dee7ca7769d386dfb0311127b206383bc1b42f11a6e60fcbbb8a5d439",
+  "propose_body_b64": "eyJhY3RfaGFzaCI6IjliNGNkMDQxN2NmMzNjYWFhYmQzZDVjNDcwNmVhMTk5MjQxYzk3ZDcwZGJkOGQxMjA3MTU1OWRlOGQ0NTA0MGI0NjVmZDQ3OGI5NjEzY2NlNDRkNGRlNzc2ODgwYWI2MCIsImFjdF9oYXNoX2FsZyI6InNoYTM4NCtjYW5vbmljYWxfcGF5bG9hZC52MyIsImFjdF90eXBlIjoicGF5bWVudHMucmVmdW5kX3NlbmRfdjIiLCJkaXNwbGF5Ijp7ImFnZW50IjoicmVmdW5kLWFnZW50IiwiYXJncyI6eyJhY2NvdW50IjoiYWNjdC03NzgxIiwiYW1vdW50X21pbm9yIjoxMjUwLCJjdXJyZW5jeSI6IlVTRCIsInJlYXNvbiI6ImR1cGxpY2F0ZSBjaGFyZ2UifSwic2Vzc2lvbiI6InMtMSIsInRvb2wiOiJwYXltZW50cy5yZWZ1bmRfc2VuZF92MiIsInRvb2xfZGlnZXN0IjoiZThiZTNjYjM5YmE4MTVmZmMzNTg4ZWFlY2VlOGRhYjc5NzgwNmUwMzBkMjRhYTYzNGNhMmJiZDk0YTQwYmIxOTI3YmQ5Y2VmMThlMTgyMzQwZTY3NmMzOTIzYmRkZDc2In0sInByaW5jaXBhbCI6InJxcF8wMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCJ9",
+  "tool_args": {
+   "account": "acct-7781",
+   "amount_minor": 1250,
+   "currency": "USD",
+   "reason": "duplicate charge"
+  },
+  "tool_digest": "e8be3cb39ba815ffc3588eaecee8dab797806e030d24aa634ca2bbd94a40bb1927bd9cef18e182340e676c3923bddd76"
+ }
+}
