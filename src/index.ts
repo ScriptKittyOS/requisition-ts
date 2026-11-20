@@ -10,7 +10,7 @@ export { KeyFileError, KeyRegistry, keyStanding, keysFromConfig, type Envelope }
 export { PinnedTreeChanged } from "./pq.ts";
 export { ToolRegistry } from "./registry.ts";
 export { Store, StoreError, idempotencyKey } from "./store.ts";
-export { verifyRecord, type VerifyResult } from "./verify.ts";
+export { PASS_NOTICE, verifyRecord, type VerifyResult } from "./verify.ts";
 export { McpProxy, type Upstream } from "./mcp/proxy.ts";
 export { startHttp } from "./mcp/http.ts";
 export { serveStdio } from "./mcp/stdio.ts";

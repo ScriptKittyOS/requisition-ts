@@ -16,6 +16,7 @@ const STORE = ["test/store.test.ts"];
 const PROXY = ["test/mcp-proxy.test.ts", "test/mcp-transports.test.ts"];
 const G2T = ["test/catalog.test.ts", "test/mcp-proxy-g2.test.ts", "test/canonical.test.ts", "test/json.test.ts"];
 const VERIFY = ["test/pq-keys-verify.test.ts", "test/gate.test.ts", "test/bound-parity.test.ts", "test/mcp-proxy.test.ts"];
+const V3T = ["test/canonical-v3-terms.test.ts"];
 
 const MUTANTS: Mutant[] = [
   // --- admit (F1) ---
@@ -84,6 +85,18 @@ const MUTANTS: Mutant[] = [
   { id: "G12", file: "src/mcp/proxy.ts", find: 'return idempotencyKey("requisition-ts/catalog-mark", this.o.proxyId, toolName, pin);', replace: 'return idempotencyKey("requisition-ts/catalog-mark", this.o.proxyId, toolName);', tests: G2T, why: "marks: not keyed by pin (a re-pin blocked)" },
   { id: "G13", file: "src/mcp/proxy.ts", find: "const refused = await this.catalogRefusal(binding, true);", replace: "const refused = await this.catalogRefusal(binding, false);", tests: G2T, why: "the call checks a cached listing, not the current one" },
   { id: "G14", file: "src/mcp/proxy.ts", find: "if (!isPlainObject(mark) || mark.proxy_id !== proxyId || mark.tool !== tool) continue;", replace: "if (!isPlainObject(mark)) continue;", tests: G2T, why: "clear: another proxy's marks cleared" },
+  // --- canonical v3: terms that are not plain JSON data, and integers a number cannot hold ---
+  { id: "T1", file: "src/canonical.ts", find: 'return "[" + denseItems(value, path).map((v, i) => enc(v, [...path, i])).join(",") + "]";', replace: 'return "[" + value.map((v, i) => enc(v, [...path, i])).join(",") + "]";', tests: V3T, why: "v3: an array read with map, which skips holes" },
+  { id: "T2", file: "src/canonical.ts", find: 'if (Reflect.ownKeys(value).length !== value.length + 1) throw new CanonicalRefusal("unencodable", path);', replace: "void 0;", tests: V3T, why: "v3: an array's extra own property ignored" },
+  { id: "T3", file: "src/canonical.ts", find: 'if (Object.getPrototypeOf(value) !== Array.prototype) throw new CanonicalRefusal("unencodable", path);', replace: "void 0;", tests: V3T, why: "v3: an Array subclass written as an array" },
+  { id: "T4", file: "src/canonical.ts", find: 'if (Object.getOwnPropertySymbols(value).length > 0) throw new CanonicalRefusal("unencodable", path);\n    const keys = Object.keys(value);\n    for (const k of keys) encString(k, [...path, k]);', replace: "const keys = Object.keys(value);\n    for (const k of keys) encString(k, [...path, k]);", tests: V3T, why: "v3: a symbol key ignored" },
+  { id: "T5", file: "src/canonical.ts", find: 'encString(k, path) + ":" + enc(readOwn(value, k, [...path, k]), [...path, k])', replace: 'encString(k, path) + ":" + enc(value[k], [...path, k])', tests: V3T, why: "v3: a getter's own error leaves the encoder" },
+  { id: "T6", file: "src/canonical.ts", find: 'if (Object.getOwnPropertySymbols(args).length > 0) throw new CanonicalRefusal("unencodable", []);', replace: "void 0;", tests: V3T, why: "act hash: a symbol key on the arguments dropped by the copy" },
+  { id: "T7", file: "src/canonical.ts", find: "withType[k] = readOwn(args, k, [k]);", replace: "withType[k] = args[k];", tests: V3T, why: "act hash: a getter on the arguments read outside the encoder" },
+  { id: "T8", file: "src/canonical.ts", find: 'if (typeof value === "bigint") return value.toString();', replace: 'if (typeof value === "bigint") return String(Number(value));', tests: V3T, why: "v3: a bigint written through a double" },
+  { id: "T9", file: "src/canonical.ts", find: 'if (typeof value === "bigint") return value.toString();', replace: "void 0;", tests: V3T, why: "v3: a bigint refused, not written" },
+  { id: "T10", file: "src/canonical.ts", find: 'if (typeof value === "bigint") return value.toString();', replace: 'if (typeof value === "bigint" && (value > 9007199254740991n || value < -9007199254740991n)) return value.toString();', tests: V3T, why: "v3: a bigint inside the safe range refused" },
+  { id: "T11", file: "src/canonical.ts", find: 'if (!Number.isSafeInteger(value)) throw new CanonicalRefusal("integer_out_of_range", path);\n    return value === 0 ? "0" : String(value);\n  }\n  // Requisition\'s version 3 encoder', replace: 'return value === 0 ? "0" : String(value);\n  }\n  // Requisition\'s version 3 encoder', tests: V3T, why: "v3: a number beyond 2^53 - 1 written with the digits it no longer holds" },
 ];
 
 const only = process.argv[4] ? new Set(process.argv[4].split(",")) : null;

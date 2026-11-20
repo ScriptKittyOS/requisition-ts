@@ -9,15 +9,26 @@
 // needs: plan item numbers (a capital R, a digit, a dot and a digit), revision tags (a small r and a digit before a
 // colon or a bracket, or after "--- "), review stage tags (S and two digits), severity tags (the word LOW and a digit),
 // rulings, and the earlier project name (in either spelling). Every pattern below is split into pieces, so that this file does not match
-// itself. A failure to list the files FAILS; nothing skips.
+// itself. The names it refuses that are themselves private are held only as SHA-256 digests, so that this file does not
+// spell them. A failure to list the files FAILS; nothing skips.
+//
+// This repository stands alone: no tracked file names the source tree of the issuing server (its application name, one
+// of its Elixir source files, one of its functions written as Module.function/arity, a path under one of its folders, or
+// one of its own commands), or a secret-shaped string outside the redactor's test strings. A comment says what the
+// server does; a reader of this repository cannot open the server's files. A check of build-machine names runs before
+// publication, outside this repository.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "./support/vectors.ts";
 
-const HOME_PATH = new RegExp(["/ho" + "me/[A-Za-z0-9_.-]+", "/Us" + "ers/[A-Za-z0-9_.-]+"].join("|"));
+// a home directory in any of its forms: the absolute path; a tilde and a slash where a word starts, with or without a
+// user name between them (one letter between them is an Elixir sigil, and is kept); the HOME variable
+const HOME_PATH = new RegExp(["/ho" + "me/", "/Us" + "ers/[A-Za-z0-9_.-]+", "(?<![A-Za-z0-9_~])~(?:[A-Za-z0-9_.-]{2,})?" + "/",
+  "\\$\\{?HO" + "ME\\b"].join("|"));
 // a working folder, dated or not, or the project folder holding them
 const PRIVATE_FOLDER = new RegExp(["\\.scra" + "tch-", "proj" + "ect-sanction"].join("|"));
 // the workflow wording; an internal lane label is "lane" and a digit, in any case, with or without a space, "_" or "-"
@@ -26,10 +37,13 @@ const WORKFLOW = new RegExp([
   "coordi" + "nator", "owner's" + " go", "owner" + "-run", "delta[- ]" + "review", "build" + " review",
   "review" + "-r[0-9]", "fix" + " round", "(?<![A-Za-z])[Ll][Aa]" + "[Nn][Ee][ _-]?[0-9]", "PLAN" + "\\.md",
   "HAND" + "BACK", "OWNER" + "-GOS", "RULES" + "\\.md", "\\bW1" + "-[0-9]", "GAP" + "-[A-Z]+-[0-9]",
-  "\\bREQ" + "-[0-9]+", "\\bG" + "-[0-9]{3}",
+  // a reference number of the project: one of its letter prefixes, a hyphen, digits
+  "\\bREQ" + "-[0-9]+", "\\bG" + "-[0-9]+", "\\bD" + "-[0-9]+",
   // this repository's additions
   "\\bR[0-9]" + "\\.[0-9]+\\b", "\\br[0-9]" + "(:| \\()", "--- " + "r[0-9]\\b", "\\bS0" + "[0-9]\\b",
-  "\\bLO" + "W [0-9]", "\\brul" + "ing\\b", "R-" + "SDK", "(?<![A-Za-z])[Rr][Ss]" + "[Dd][Kk](?![A-Za-z])", "this lan" + "ding",
+  "\\bLO" + "W [0-9]", "\\brul" + "ing\\b", "R-" + "SDK", "(?<![A-Za-z])[Rr][Ss]" + "[Dd][Kk](?![A-Za-z])",
+  // how the project speaks of merging a change and of a group of changes
+  "\\b[Ll][Aa][Nn]" + "[Dd](?:[Ii][Nn][Gg]|[Ee][Dd])\\b", "\\b[Ss][Ee][Rr]" + "[Ii][Ee][Ss]\\b",
   // the monolith's verifier wording census: tracker ids and finding ids
   "\\b(SC" + "R|RE" + "Q|PLA" + "T)-[0-9]+\\b", "\\b[F" + "C]-[0-9]+\\b",
 ].join("|"));
@@ -37,8 +51,14 @@ const WORKFLOW = new RegExp([
 // Text this repository does not author, so the workflow census does not read it (each with its reason). Empty: the
 // byte copies here (the key-rule vectors among them) carry no workflow wording, and are read like any other file.
 const WORKFLOW_EXEMPT: Record<string, string> = {};
-// the label Requisition signs into every lab record (its "hands" member); the fake reproduces it byte for byte
+// the label Requisition signed into every lab record (its "hands" member) until 2026-11-19; a record copied from it may
+// still carry this value. Requisition and the fake now sign the same label without the suffix, which needs no entry here
 const SIGNED_LABELS = ["one-person (G" + "-301)"];
+// The label is not read only where it is quoted whole, as the signed value is: the label and nothing else between two
+// double quotation marks (inside a record's signed bytes each mark has a backslash before it) or two backticks.
+// Anywhere else its reference number is reported like any other: in prose, or quoted with other words.
+const SIGNED_LABEL_QUOTED = new RegExp(SIGNED_LABELS.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  .map((label) => `(?<=")${label}(?=\\\\?")|(?<=\`)${label}(?=\`)`).join("|"), "g");
 
 // A commit id, in any tracked text file (prose, comments, data) or in a file or folder name. The history of this
 // repository and of the repositories it follows is private, so such an id means nothing to a reader. A candidate is 7 to
@@ -125,13 +145,12 @@ function* texts(): Generator<[string, string]> {
   }
 }
 
-function linesMatching(pattern: RegExp, exempt: (name: string) => boolean = () => false, drop: string[] = []): string[] {
+function linesMatching(pattern: RegExp, exempt: (name: string) => boolean = () => false, drop?: RegExp): string[] {
   const hits: string[] = [];
   for (const [name, text] of texts()) {
     if (exempt(name)) continue;
     text.split("\n").forEach((line, i) => {
-      let matched = line;
-      for (const label of drop) matched = matched.split(label).join("");
+      const matched = drop === undefined ? line : line.replace(drop, "");
       if (pattern.test(matched)) hits.push(`${name}:${i + 1}`);
     });
   }
@@ -158,7 +177,7 @@ test("no tracked file names a private working folder", () => {
 });
 
 test("no tracked file speaks the internal workflow", () => {
-  assert.deepEqual(linesMatching(WORKFLOW, (name) => name in WORKFLOW_EXEMPT, SIGNED_LABELS), []);
+  assert.deepEqual(linesMatching(WORKFLOW, (name) => name in WORKFLOW_EXEMPT, SIGNED_LABEL_QUOTED), []);
 });
 
 test("no tracked file names a private commit", () => {
@@ -176,7 +195,7 @@ const FAKE_TREE = "7ee5" + "1d".repeat(18);
 const FAKE_SHA256 = "a1b2" + "a1b2".repeat(15);
 
 test("the commit check refuses a private commit and keeps the named values", () => {
-  const text = ["tested at `" + FAKE_8 + "`", "  x = 1; // router.ex:121 at " + FAKE_7,
+  const text = ["tested at `" + FAKE_8 + "`", "  x = 1; // router:121 at " + FAKE_7,
     "vectors at `" + "975de31e" + "`, ed25519", "requisition_aws tree: `" + FAKE_TREE + "`",
     "sha256 " + FAKE_8 + "...86db8c, sha256: " + FAKE_SHA256, "// from requisition-" + FAKE_8, "// the code at " + FAKE_16,
     'const session = "mcp-session-' + FAKE_8 + '", value = "' + FAKE_16 + '";', "// see " + FAKE_8 + " for the change",
@@ -189,8 +208,9 @@ test("the commit check refuses a private commit and keeps the named values", () 
 });
 
 test("the commit check reads paths", () => {
-  const paths = ["test/fixtures/run_" + FAKE_8 + "/a.txt", "test/" + FAKE_16 + ".json", "test/vectors/python/ed25519.json"];
-  assert.deepEqual(commitIdsInPaths(paths), ["test/fixtures/run_" + FAKE_8 + "/a.txt: " + FAKE_8, "test/" + FAKE_16 + ".json: " + FAKE_16]);
+  const run = "tes" + "t/fixtures/run_";
+  const paths = [run + FAKE_8 + "/a.txt", "test/" + FAKE_16 + ".json", "test/vectors/python/ed25519.json"];
+  assert.deepEqual(commitIdsInPaths(paths), [run + FAKE_8 + "/a.txt: " + FAKE_8, "test/" + FAKE_16 + ".json: " + FAKE_16]);
 });
 
 test("no tracked path names a private commit", () => {
@@ -225,13 +245,343 @@ test("the census finds each kind: one planted line per pattern is found", () => 
     "review" + "-r2", "fix" + " round 1", "La" + "ne 2a", "la" + "ne3", "PLAN" + ".md", "HAND" + "BACK.md", "OWNER" + "-GOS",
     "RULES" + ".md", "W1" + "-9", "GAP" + "-XYZ-9", "REQ" + "-901", "G" + "-901", "R9" + ".9", "r3" + ": x", "r2" + " (x)",
     "--- " + "r2 ---", "S0" + "0", "LO" + "W 9", "the rul" + "ing", "R-" + "SDK", "SC" + "R-90001 and F" + "-91", "F" + "-91",
-    "C" + "-91", "RE" + "Q-902", "PLA" + "T-901", "rs" + "dk-1-2", "rs" + "dk-gate-", "in this lan" + "ding", "la" + "ne2b", "fake.la" + "ne1b = true", "LA" + "NE3_KEYS", "la" + "ne_4",
+    "C" + "-91", "RE" + "Q-902", "PLA" + "T-901", "rs" + "dk-1-2", "rs" + "dk-gate-", "in this lan" + "ding", "Lan" + "ded on main", "the fix ser" + "ies", "/ho" + "me/$USER", "la" + "ne2b", "fake.la" + "ne1b = true", "LA" + "NE3_KEYS", "la" + "ne_4",
   ];
   for (const line of planted) {
     const found = HOME_PATH.test(line) || PRIVATE_FOLDER.test(line) || WORKFLOW.test(line);
     assert.ok(found, `the census does not find ${JSON.stringify(line)}`);
   }
-  const label = `"hands": "${SIGNED_LABELS[0]}"`;
-  assert.equal(WORKFLOW.test(label.split(SIGNED_LABELS[0]).join("")), false, "the signed label is a value of the record format");
+  // the signed label: kept where it is quoted whole, reported in prose and when quoted with anything else
+  const label = SIGNED_LABELS[0];
+  for (const line of [`{ hands: "${label}" }`, `\\"hands\\":\\"${label}\\",\\"k\\":1`, "signed as `" + label + "`"]) {
+    assert.equal(WORKFLOW.test(line.replace(SIGNED_LABEL_QUOTED, "")), false, line);
+  }
+  for (const line of ["the label " + label + " means one operator", `"${label} per SC` + `R-1513"`, "`" + label + " and more`",
+    `"hands: ${label}"`, `'${label}'`, `"${label}" as SC` + "R-1513 says", `"${label} means one operator"`,
+    `see ${label}" here`, `"the label ${label}"`, "see " + label + "` here"]) {
+    assert.ok(WORKFLOW.test(line.replace(SIGNED_LABEL_QUOTED, "")), line);
+  }
   assert.equal(WORKFLOW.test('"a": "\\ue000\\u20ac\\r2"'), false, "an escaped carriage return followed by a digit is data");
+  for (const line of ["the island", "a serious error", "outlanding"]) assert.equal(WORKFLOW.test(line), false, line);
+});
+
+// --- this repository stands alone ----------------------------------------------------------------------------------
+// The issuing server's source tree is private. Three ways of naming it are refused, in every tracked text file:
+//   - its application name, in either spelling;
+//   - an Elixir source file (a name ending in .ex or .exs) that is neither a tracked file of this repository nor a file
+//     of a public release (PUBLIC_ELIXIR_FILES);
+//   - an Elixir function written as Module.function/arity.
+const PRIVATE_APP = new RegExp("autonomous" + "_agency|Autonomous" + "Agency");
+const ELIXIR_FILE = new RegExp("(?<![A-Za-z0-9_])[A-Za-z0-9_]+\\.e" + "xs?(?![A-Za-z0-9_])", "g");
+const ELIXIR_FUNCTION = new RegExp("(?<![A-Za-z0-9_.])[A-Z][A-Za-z0-9]*(?:\\.[A-Z][A-Za-z0-9]*)*\\.[a-z_][a-z0-9_]*[!?]?/[0-9]" +
+  "(?![0-9A-Za-z])");
+const PUBLIC_ELIXIR_FILES: Record<string, string> = {
+  ["verify_receipt" + ".exs"]: "the Elixir receipt verifier of the public receipt-verification release",
+  ["verify_receipt_checkpoint" + ".exs"]: "its checkpoint module, in the same release",
+};
+// Byte copies of Requisition's files, pinned by sha256 and never edited here: each follows Requisition's file, so its
+// wording is corrected there and arrives with the next refresh. An entry whose file no longer names the private tree
+// FAILS, so an entry cannot outlive its reason.
+const PRIVATE_TREE_EXEMPT: Record<string, string> = {
+  "test/vectors/key_rule_vectors.v1.json": "a byte copy of Requisition's vector file (test/key-rule.test.ts pins the sha256)",
+};
+// A secret-shaped string: the shapes a secret scanner stops a push for. The redactor's differential cases are 4,010
+// strings built from secret-shaped words, by design; no other file may hold one.
+const SECRET_SHAPE = new RegExp("sk_li" + "ve_[0-9A-Za-z]{8,}|(?<![0-9A-Z])A[KS]" + "IA[0-9A-Z]{16}(?![0-9A-Z])|" +
+  "gh[pousr]" + "_[0-9A-Za-z]{20,}|xo" + "x[abprs]-[0-9A-Za-z-]{8,}");
+const SECRET_SHAPE_EXEMPT: Record<string, string> = { "test/vectors/elixir/redact_cases.json": "the redactor's test strings" };
+
+const ownFileNames = () => new Set(tracked().map((name) => name.split("/").pop() as string));
+
+function privateTreeIn(name: string, text: string, own: Set<string> = new Set()): string[] {
+  const hits: string[] = [];
+  text.split("\n").forEach((line, i) => {
+    if (PRIVATE_APP.test(line)) hits.push(`${name}:${i + 1}: application name`);
+    const files = line.match(ELIXIR_FILE) ?? [];
+    if (files.some((file) => !own.has(file) && !(file in PUBLIC_ELIXIR_FILES))) hits.push(`${name}:${i + 1}: Elixir source file`);
+    if (ELIXIR_FUNCTION.test(line)) hits.push(`${name}:${i + 1}: Elixir function`);
+  });
+  return hits;
+}
+
+const trackedTexts = (): [string, string][] => [...texts()];
+
+// A reference to the source tree of the issuing server: a path under one of that tree's top folders, or one of the
+// server's own commands. Every run of path characters that holds a "/" is read, whatever it starts with: a folder
+// name, "./", "../", "/", a tilde, a variable, the name of a repository. Leading "./" and "../" are dropped. The
+// reference is the run from its first piece that is one of SERVER_FOLDERS and has a piece after it. It is kept only
+// when
+//   - the whole run is a path of this repository (whole, or a part of one), or is listed in KEPT_PATHS; or
+//   - the reference is such a path or is listed, and no piece before it is the name of the server's repository.
+// Anything else is refused, so a path that only starts like one of those folders (a system folder, a method name of a
+// protocol, a file of another public repository or package) is listed below with what it is. The byte copies
+// PRIVATE_TREE_EXEMPT lists are not read.
+const SERVER_FOLDERS = new Set([".github", "artifacts", "assets", "bench", "bin", "config", "docs", "lab", "lib", "ops", "priv",
+  "rel", "scripts", "test", "toolchain", "tools", "vectors"]);
+// The names of the server's repository: its public name, and the private name of its repository held as the SHA-256
+// of the name as normalisedName writes it.
+const SERVER_REPOSITORIES = new Set(["requisition"]);
+const SERVER_REPOSITORY_DIGESTS = new Set(["c258b0e237e78f7e3f74835b8b7a7282bff76a2dc183470d242af0bc82866fb0"]);
+// The one top folder of that tree whose name holds a space, so no run of path characters can hold it: [the SHA-256 of
+// its name as normalisedName writes it, the length of that name]. A line names it when, read as normalisedName reads
+// it, the characters of that length right before a "/" or a "\" have that digest.
+const SPACED_FOLDER_DIGESTS: [string, number][] = [["aa0bdb8356181453d274be58d85995a0354a00d9772404af6dd9cb32d48d4ebd", 14]];
+// every run of spaces, underscores, hyphens and dashes, a "%20" and a backslash before a space
+const NAME_SEPARATORS = /(?:\\ |%20|[\s_\u2010-\u2015-])+/g;
+const PATH_RUN = /[A-Za-z0-9_.~$@+{}<>/-]+/g;
+const SERVER_COMMAND = new RegExp("\\bmi" + "x requisition\\.[a-z_.]+", "g");
+const KEPT_PATHS: Record<string, string> = {
+  ["bi" + "n/lab-verify"]: "Requisition's lab record checker: requisition-aws and the offline verifier kit publish byte copies of it",
+  ["bi" + "n/verify_offline.py"]: "a file of the public requisition-aws repository",
+  ["bi" + "n/tsc"]: "the TypeScript compiler's path inside its own package (package-lock.json)",
+  ["bi" + "n/tsserver"]: "the same package (package-lock.json)",
+  ["tests/vecto" + "rs/intake/intake.json"]: "a file of the public requisition-aws repository (test/vectors/python/PROVENANCE.md)",
+  ["/usr/bi" + "n/env"]: "the system's env, in the first line of a program",
+  ["dist/bi" + "n/requisition-mcp-proxy.js"]: "this repository's own program as the build writes it (package.json)",
+  ["too" + "ls/call"]: "a method name of the Model Context Protocol",
+  ["too" + "ls/list"]: "a method name of the Model Context Protocol",
+};
+
+// the text as the private names are compared: NFKC, lower case, and every run of NAME_SEPARATORS one "-"
+function normalisedName(text: string): string {
+  return text.normalize("NFKC").toLowerCase().replace(NAME_SEPARATORS, "-");
+}
+
+const sha256 = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
+const nameDigest = (name: string): string => sha256(normalisedName(name));
+
+// whether one piece of a path is the name of the server's repository
+function serverRepository(piece: string, repositories: Set<string>): boolean {
+  return SERVER_REPOSITORIES.has(normalisedName(piece)) || repositories.has(nameDigest(piece));
+}
+
+const spacedFolderHit = (digest: string): string => "a folder of the server's tree, by its digest " + digest.slice(0, 12);
+
+// the digest of every listed folder the line names, once for each place it names it
+function spacedFoldersIn(line: string, folders: [string, number][]): string[] {
+  const normal = normalisedName(line);
+  const found: string[] = [];
+  for (const slash of normal.matchAll(/[/\\]/g)) {
+    for (const [digest, length] of [...folders].sort()) {
+      if (slash.index >= length && sha256(normal.slice(slash.index - length, slash.index)) === digest) found.push(digest);
+    }
+  }
+  return found;
+}
+
+// every tracked path, every folder, and every end of one ("a/b/c" gives a/b/c, b/c, c, a/b, b, a)
+function ownPaths(): Set<string> {
+  const own = new Set<string>();
+  for (const name of tracked()) {
+    const parts = name.split("/");
+    for (let i = 0; i < parts.length; i++) for (let j = i + 1; j <= parts.length; j++) own.add(parts.slice(i, j).join("/"));
+  }
+  return own;
+}
+
+// [what is refused or null, the listed path that kept it or null] for every reference in one line
+function serverPathsIn(line: string, own: Set<string>, kept: Record<string, string>,
+  repositories: Set<string> = SERVER_REPOSITORY_DIGESTS): [string | null, string | null][] {
+  const found: [string | null, string | null][] = [];
+  for (const match of line.matchAll(PATH_RUN)) {
+    if (!match[0].includes("/")) continue;
+    let pieces = match[0].replace(/[./-]+$/, "").split("/");
+    while (pieces.length > 0 && (pieces[0] === "." || pieces[0] === "..")) pieces = pieces.slice(1);
+    const start = pieces.findIndex((piece, i) => i < pieces.length - 1 && SERVER_FOLDERS.has(piece) && pieces[i + 1] !== "");
+    if (start < 0) continue;
+    const whole = pieces.join("/"), reference = pieces.slice(start).join("/");
+    const named = pieces.slice(0, start).some((piece) => serverRepository(piece, repositories));
+    if (own.has(whole)) continue;
+    if (Object.hasOwn(kept, whole)) found.push([null, whole]);
+    else if (!named && own.has(reference)) continue;
+    else if (!named && Object.hasOwn(kept, reference)) found.push([null, reference]);
+    else found.push([named ? whole : reference, null]);
+  }
+  return found;
+}
+
+// the digest tables are the check's own unless others are given
+function serverTreeIn(name: string, text: string, own: Set<string> = new Set(), kept: Record<string, string> = KEPT_PATHS,
+  repositories: Set<string> = SERVER_REPOSITORY_DIGESTS, folders: [string, number][] = SPACED_FOLDER_DIGESTS): string[] {
+  const hits: string[] = [];
+  text.split("\n").forEach((line, i) => {
+    for (const [what] of serverPathsIn(line, own, kept, repositories)) if (what !== null) hits.push(`${name}:${i + 1}: ${what}`);
+    for (const digest of spacedFoldersIn(line, folders)) hits.push(`${name}:${i + 1}: ${spacedFolderHit(digest)}`);
+    for (const match of line.matchAll(SERVER_COMMAND)) hits.push(`${name}:${i + 1}: ${match[0]}`);
+  });
+  return hits;
+}
+
+test("no tracked file names a path or a command of the issuing server's source tree", () => {
+  const own = ownPaths();
+  const hits = trackedTexts().filter(([name]) => !(name in PRIVATE_TREE_EXEMPT)).flatMap(([name, text]) => serverTreeIn(name, text, own));
+  assert.deepEqual(hits, [], "tracked files naming a path or a command of the issuing server's source tree (say what the file or the command is for)");
+});
+
+test("the kept paths are used and are not paths of this repository", () => {
+  const own = ownPaths();
+  const used = new Set(trackedTexts().filter(([name]) => !(name in PRIVATE_TREE_EXEMPT)).flatMap(([, text]) =>
+    text.split("\n").flatMap((line) => serverPathsIn(line, own, KEPT_PATHS).map(([, listed]) => listed))));
+  assert.deepEqual(Object.keys(KEPT_PATHS).filter((path) => !used.has(path)), [], "listed paths that no file names");
+  assert.deepEqual(Object.keys(KEPT_PATHS).filter((path) => own.has(path)), [], "listed paths that are paths of this repository");
+});
+
+test("the server-tree check finds a planted line of each kind", () => {
+  const own = new Set(["bi" + "n/mine.ts", "mine.ts", "bi" + "n", "kept/bi" + "n/copy", "bi" + "n/copy"]);
+  const planted: [string, string][] = [
+    ["run bi" + "n/scratch-db first", "bi" + "n/scratch-db"],
+    ["registered from `la" + "b/seed/demo.v1.json`.", "la" + "b/seed/demo.v1.json"],
+    ["reads $DIR/req/la" + "b/seed/demo.v1.json", "la" + "b/seed/demo.v1.json"],
+    ["// as li" + "b/server/rule does", "li" + "b/server/rule"],
+    ["(pri" + "v/repo/migrations)", "pri" + "v/repo/migrations"],
+    ["see confi" + "g/runtime", "confi" + "g/runtime"],
+    ["its tes" + "t/support/fixtures/x folder", "tes" + "t/support/fixtures/x"],
+    ["run `mi" + "x requisition.lab.seed --set x`", "mi" + "x requisition.lab.seed"],
+    // every form of a reference: after "./", "../", "/", a folder, a variable, the repository's name, a tilde
+    ["run ./bi" + "n/scratch-db --keep first", "bi" + "n/scratch-db"],
+    ["run ../bi" + "n/scratch-db first", "bi" + "n/scratch-db"],
+    ["run requisition/bi" + "n/scratch-db first", "requisition/bi" + "n/scratch-db"],
+    ["see ~" + "/requisition/bi" + "n/gate", "~" + "/requisition/bi" + "n/gate"],
+    ["see $HO" + "ME/work/bi" + "n/gate", "bi" + "n/gate"],
+    ["[the page](/do" + "cs/internal/page.md)", "do" + "cs/internal/page.md"],
+    ["$CHECKOUT/op" + "s/runbook.md", "op" + "s/runbook.md"],
+    ["the copy of another checkout: requisition/bi" + "n/copy", "requisition/bi" + "n/copy"],
+    ["#!/usr/bi" + "n/env node", "bi" + "n/env"], ["/usr/li" + "b/node_modules", "li" + "b/node_modules"],
+    ["$PREFIX/li" + "b/libx.a", "li" + "b/libx.a"],
+  ];
+  // and every top folder of that tree, written out here: a folder taken out of SERVER_FOLDERS, or put into it, fails
+  const folders = [".git" + "hub", "artifa" + "cts", "asse" + "ts", "ben" + "ch", "bi" + "n", "confi" + "g", "do" + "cs", "la" + "b",
+    "li" + "b", "op" + "s", "pri" + "v", "re" + "l", "script" + "s", "tes" + "t", "toolcha" + "in", "too" + "ls", "vecto" + "rs"];
+  assert.deepEqual([...folders].sort(), [...SERVER_FOLDERS].sort());
+  for (const folder of folders) planted.push(["see " + folder + "/" + "internal/x.md", folder + "/" + "internal/x.md"]);
+  for (const [line, what] of planted) assert.deepEqual(serverTreeIn("planted.md", line, own, {}), ["planted.md:1: " + what], line);
+  for (const line of ["node_modules/.bi" + "n/tsc", "run bi" + "n/mine.ts", "run ./bi" + "n/mine.ts", "the copy bi" + "n/copy",
+    "the copy /path/to/bi" + "n/copy", "requisition-la" + "b:account:x", "the la" + "b / dev profile", "POST /v1/la" + "b-keys",
+    "mi" + "x test", "a mi" + "x of requisition records", "src/keys.ts", "the bi" + "n/ folder", "a do" + "cs/ folder, and li" + "b/",
+    'params._meta["requisition/session"]', "application/json", "a/b ratio 1/2", "tes" + "t/**/*.test.ts"]) {
+    assert.deepEqual(serverTreeIn("planted.md", line, own, {}), [], line);
+  }
+  const listed = { ["tes" + "t/vecto" + "rs/x.json"]: "public", ["/usr/bi" + "n/env"]: "the system's" };
+  for (const line of ["see tes" + "t/vecto" + "rs/x.json", "see /path/to/tes" + "t/vecto" + "rs/x.json", "#!/usr/bi" + "n/env node"]) {
+    assert.deepEqual(serverTreeIn("planted.md", line, own, listed), [], line);
+  }
+  assert.deepEqual(serverTreeIn("planted.md", "see requisition/tes" + "t/vecto" + "rs/x.json", own, listed),
+    ["planted.md:1: requisition/tes" + "t/vecto" + "rs/x.json"]);
+  assert.deepEqual(serverTreeIn("planted.md", "x/usr/bi" + "n/env", own, listed), ["planted.md:1: bi" + "n/env"]);
+  assert.deepEqual(serverTreeIn("planted.md", "see constructor/x and toString/y", own, {}), []);
+  for (const line of ["/ho" + "me/someone/x", "see ~" + "/requisition/x", "cd ~" + "/", "in ~someone" + "/work", "$HO" + "ME/work",
+    "${HO" + "ME}/work", '"$HO' + 'ME"']) assert.ok(HOME_PATH.test(line), line);
+  for (const line of ["~r" + "/[0-9]+/", "~s" + "/a/", "a ~ b / c", "x~" + "/y", "$HOMEBREW_PREFIX", "at home"]) assert.equal(HOME_PATH.test(line), false, line);
+  for (const line of ["see G" + "-301 for the rule", "G" + "-7", "SC" + "R-1500", "PL" + "AT-083", "decision D" + "-29", "RE" + "Q-171"]) {
+    assert.ok(WORKFLOW.test(line), line);
+  }
+  for (const line of ["ML-DSA-87", "RFC-8785", "SHA-256", "ID-1", "MD-5"]) assert.equal(WORKFLOW.test(line), false, line);
+});
+
+// two made-up names, a repository and a folder whose name holds a space, and the digest tables that list them
+function exampleTables(): [string, string, Set<string>, [string, number][]] {
+  const repository = "Example-Repository", folder = "Example Folder";
+  return [repository, folder, new Set([nameDigest(repository)]), [[nameDigest(folder), normalisedName(folder).length]]];
+}
+
+test("the private names are held as digests", () => {
+  for (const digest of [...SERVER_REPOSITORY_DIGESTS, ...SPACED_FOLDER_DIGESTS.map(([digest]) => digest)]) {
+    assert.match(digest, /^[0-9a-f]{64}$/);
+  }
+  assert.ok(SERVER_REPOSITORY_DIGESTS.size > 0 && SPACED_FOLDER_DIGESTS.length > 0);
+  assert.ok(SPACED_FOLDER_DIGESTS.every(([, length]) => length > 0));
+  // the form the digests are taken of: each separator run is one hyphen, in lower case, after NFKC
+  assert.equal(normalisedName("Ex\uff41mple \u00a0_Name%20x\\ y\u2011-z"), "example-name-x-y-z");
+});
+
+test("the private names are found by their digests in every form", () => {
+  // The check is given the digest tables of two made-up names in place of its own, and every generated form of each
+  // name is found; the check's own tables find none of them, so a form is found by the table, not by a spelling.
+  const [repository, folder, repositories, folders] = exampleTables();
+  const [[digest]] = folders;
+  const own = new Set(["bi" + "n/mine.ts", "mine.ts", "bi" + "n"]);
+  const swap = (name: string) => [...name].map((c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())).join("");
+  const cases = (name: string) => [...new Set([name, name.toLowerCase(), name.toUpperCase(), swap(name)])].sort();
+  for (const spelled of cases(folder)) {
+    for (const space of [" ", "  ", "_", "-", "%20", "\\ ", " ", "‑", " - "]) {
+      for (const before of ["", "in ", "x", "/", "./", "~" + "/", "a/b/", "`", "(", '"']) {
+        for (const after of ["/", "/notes.md", "\\", "\\notes.md"]) {
+          const line = before + spelled.replaceAll(" ", space) + after;
+          assert.deepEqual(serverTreeIn("planted.md", line, own, {}, repositories, folders), ["planted.md:1: " + spacedFolderHit(digest)], line);
+          assert.deepEqual(serverTreeIn("planted.md", line, own, {}), [], line);
+        }
+      }
+    }
+  }
+  for (const line of ["Example Folders/", "an Example Folder here", "Example Folder.md", "Example/Folder/", "ExampleFolder/",
+    "Example Folder", "an Example Folderx/", "Example Folder |"]) {
+    assert.deepEqual(serverTreeIn("planted.md", line, own, {}, repositories, folders), [], line);
+  }
+  // the name in full-width letters is read as NFKC reads it
+  const wide = [...folder].map((c) => (c === " " ? c : String.fromCharCode(c.charCodeAt(0) + 0xfee0))).join("") + "/";
+  assert.deepEqual(serverTreeIn("planted.md", wide, own, {}, repositories, folders), ["planted.md:1: " + spacedFolderHit(digest)], wide);
+  for (const spelled of cases(repository)) {
+    for (const dash of ["-", "_", "--", "-_"]) {
+      for (const before of ["", "./", "../", "/", "~" + "/", "$HO" + "ME/", "work/", "see ", "`", "("]) {
+        for (const top of [...SERVER_FOLDERS].sort()) {
+          for (const tail of ["x", "x/y.md", "mine.ts"]) {
+            const name = spelled.replaceAll("-", dash);
+            const line = before + name + "/" + top + "/" + tail;
+            const lead = before.includes("/") && !before.startsWith(".") ? before : "";
+            assert.deepEqual(serverTreeIn("planted.md", line, own, {}, repositories, folders), ["planted.md:1: " + lead + name + "/" + top + "/" + tail], line);
+            const reference = top + "/" + tail;
+            assert.deepEqual(serverTreeIn("planted.md", line, own, {}), own.has(reference) ? [] : ["planted.md:1: " + reference], line);
+          }
+        }
+      }
+    }
+  }
+  for (const line of ["Example-Repository-Two/bi" + "n/x", "an-Example-Repository/bi" + "n/x", "ExampleRepository/bi" + "n/x"]) {
+    assert.deepEqual(serverTreeIn("planted.md", line, own, {}, repositories, folders), ["planted.md:1: bi" + "n/x"], line);
+  }
+});
+
+test("no tracked file names the private tree", () => {
+  const own = ownFileNames();
+  const hits = trackedTexts().filter(([name]) => !(name in PRIVATE_TREE_EXEMPT)).flatMap(([name, text]) => privateTreeIn(name, text, own));
+  assert.deepEqual(hits, [], "tracked files naming the issuing server's source tree (say what the server does)");
+});
+
+test("the private-tree exemptions are exact: each entry is tracked and names the private tree", () => {
+  const own = ownFileNames();
+  const texts = new Map(trackedTexts());
+  for (const name of Object.keys(PRIVATE_TREE_EXEMPT)) {
+    assert.ok(texts.has(name), `${name} is exempt and is not a tracked text file`);
+    assert.notEqual(privateTreeIn(name, texts.get(name) as string, own).length, 0, `${name} is exempt and names nothing: drop its entry`);
+  }
+});
+
+test("no tracked file holds a secret-shaped string, outside the redactor's test strings", () => {
+  const texts = trackedTexts();
+  const hits = texts.filter(([name, text]) => !(name in SECRET_SHAPE_EXEMPT) && SECRET_SHAPE.test(text)).map(([name]) => name);
+  assert.deepEqual(hits, []);
+  const all = new Map(texts);
+  for (const name of Object.keys(SECRET_SHAPE_EXEMPT)) {
+    assert.ok(SECRET_SHAPE.test(all.get(name) ?? ""), `${name} is exempt and holds no such string`);
+  }
+});
+
+test("the stand-alone checks find a planted line of each kind", () => {
+  const app = "autonomous" + "_agency", source = "lab_key_rule" + ".ex", fn = "LabKeyRule" + ".standing/3";
+  const planted: [string, string][] = [
+    ["lib/" + app + "/authority/x", "application name"], ["alias Autonomous" + "Agency.Repo", "application name"],
+    ["// " + source + ":12-14", "Elixir source file"], ["see deps/jason/li" + "b/encode" + ".ex", "Elixir source file"],
+    ["run diff" + ".exs here", "Elixir source file"], ["as " + fn + " does", "Elixir function"],
+    ["`Security.Redaction.redact" + "_text/1`", "Elixir function"],
+  ];
+  for (const [line, kind] of planted) assert.deepEqual(privateTreeIn("planted.ts", line), ["planted.ts:1: " + kind], line);
+  for (const line of ["the public verify_receipt" + ".exs", "an example", "index.exe", "Math.floor(n / 2)", "a/b ratio 1/2",
+    "POST /v1/execute", "RFC 8785 3.2.3", "src/keys.ts", "node:fs/promises"]) {
+    assert.deepEqual(privateTreeIn("planted.ts", line), [], line);
+  }
+  assert.deepEqual(privateTreeIn("planted.ts", "kept: mine" + ".exs", new Set(["mine" + ".exs"])), []);
+  for (const value of ["sk_li" + "ve_" + "a1B2c3D4e5", "AK" + "IA" + "Q".repeat(16), "gh" + "p_" + "a".repeat(36), "xo" + "xb-" + "1234-abcd"]) {
+    assert.ok(SECRET_SHAPE.test("key = " + value), value);
+  }
+  for (const value of ["AK" + "IA" + "Q".repeat(15), "task_live_x"]) assert.equal(SECRET_SHAPE.test("key = " + value), false, value);
 });

@@ -1,0 +1,136 @@
+{
+  "cases": [
+    {
+      "bytes_b64": "OTAwNzE5OTI1NDc0MDk5Mg==",
+      "value": {
+        "$integer": "9007199254740992"
+      },
+      "what": "2^53"
+    },
+    {
+      "bytes_b64": "LTkwMDcxOTkyNTQ3NDA5OTI=",
+      "value": {
+        "$integer": "-9007199254740992"
+      },
+      "what": "-(2^53)"
+    },
+    {
+      "bytes_b64": "OTAwNzE5OTI1NDc0MDk5Mw==",
+      "value": {
+        "$integer": "9007199254740993"
+      },
+      "what": "2^53 + 1"
+    },
+    {
+      "bytes_b64": "LTkwMDcxOTkyNTQ3NDA5OTM=",
+      "value": {
+        "$integer": "-9007199254740993"
+      },
+      "what": "-(2^53) - 1"
+    },
+    {
+      "bytes_b64": "OTIyMzM3MjAzNjg1NDc3NTgwOA==",
+      "value": {
+        "$integer": "9223372036854775808"
+      },
+      "what": "2^63"
+    },
+    {
+      "bytes_b64": "MTg0NDY3NDQwNzM3MDk1NTE2MTU=",
+      "value": {
+        "$integer": "18446744073709551615"
+      },
+      "what": "2^64 - 1"
+    },
+    {
+      "bytes_b64": "MTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=",
+      "value": {
+        "$integer": "10000000000000000000000000000000000000000"
+      },
+      "what": "10^40"
+    },
+    {
+      "bytes_b64": "LTEwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw",
+      "value": {
+        "$integer": "-10000000000000000000000000000000000000000"
+      },
+      "what": "-(10^40)"
+    },
+    {
+      "bytes_b64": "MTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=",
+      "value": {
+        "$integer": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "what": "10^400, beyond a double"
+    },
+    {
+      "bytes_b64": "OTAwNzE5OTI1NDc0MDk5MQ==",
+      "value": {
+        "$integer": "9007199254740991"
+      },
+      "what": "2^53 - 1, the largest safe integer"
+    },
+    {
+      "bytes_b64": "LTkwMDcxOTkyNTQ3NDA5OTE=",
+      "value": {
+        "$integer": "-9007199254740991"
+      },
+      "what": "-(2^53 - 1)"
+    },
+    {
+      "bytes_b64": "MA==",
+      "value": {
+        "$integer": "0"
+      },
+      "what": "zero"
+    },
+    {
+      "bytes_b64": "LTE=",
+      "value": {
+        "$integer": "-1"
+      },
+      "what": "minus one"
+    },
+    {
+      "bytes_b64": "eyJhbW91bnQiOjkwMDcxOTkyNTQ3NDA5OTIsInVuaXQiOiJtaW5vciJ9",
+      "value": {
+        "amount": {
+          "$integer": "9007199254740992"
+        },
+        "unit": "minor"
+      },
+      "what": "in an object"
+    },
+    {
+      "bytes_b64": "WzEsOTAwNzE5OTI1NDc0MDk5MywieCIsLTkwMDcxOTkyNTQ3NDA5OTJd",
+      "value": [
+        1,
+        {
+          "$integer": "9007199254740993"
+        },
+        "x",
+        {
+          "$integer": "-9007199254740992"
+        }
+      ],
+      "what": "in an array"
+    },
+    {
+      "bytes_b64": "eyJhIjozNjAyODc5NzAxODk2Mzk2OCwiYiI6W3siYSI6bnVsbCwieiI6MTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMH1dfQ==",
+      "value": {
+        "a": {
+          "$integer": "36028797018963968"
+        },
+        "b": [
+          {
+            "a": null,
+            "z": {
+              "$integer": "1000000000000000000000000000000"
+            }
+          }
+        ]
+      },
+      "what": "nested, keys sorted"
+    }
+  ]
+}

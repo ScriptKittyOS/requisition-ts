@@ -4,9 +4,9 @@
 // hash under the one label it derives (ACT_HASH_ALG, v3); a record naming any other label is refused.
 //
 // The differential: every row of the shared vector file (test/vectors/canonical_v4, a byte copy of requisition's
-// test/support/fixtures/canonical_v4, both files pinned by SHA-256) gives exactly the row's canonical bytes, or a
+// canonical version 4 fixture folder, both files pinned by SHA-256) gives exactly the row's canonical bytes, or a
 // refusal with the row's reason. With CANONICAL_V4_RESULTS_DIR set the answers are written to
-// <dir>/typescript.jsonl for requisition's bin/canonical-v4-compare.
+// <dir>/typescript.jsonl for requisition's four-way comparison tool.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign as edSign } from "node:crypto";

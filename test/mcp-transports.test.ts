@@ -200,7 +200,7 @@ test("stdio end to end: the bin proxies a stdio upstream; the approved refund ru
     writeFileSync(join(dir, "keys.json"), fake.keyFileBytes());
     writeFileSync(join(dir, "seed.json"), JSON.stringify({ schema: "requisition.lab.seed.v1", act_types: [{ registration: { name: ACT_TYPE, act_hash_derivation: "args_sha384", display_schema: SEED_SCHEMA } }] }));
     writeFileSync(join(dir, "config.json"), JSON.stringify({
-      requisition: { url: fake.baseUrl, credential_file: join(dir, "credential"), principal: fake.principal, keys_file: join(dir, "keys.json"), accept_signers: ["dev"], require_pq: false, approval_base_url: "http://127.0.0.1:4103" },
+      requisition: { url: fake.baseUrl, credential_file: join(dir, "credential"), principal: fake.principal, keys_file: join(dir, "keys.json"), accept_signers: ["dev"], require_pq: false, approval_base_url: "http://127.0.0.1:4000" },
       store: join(dir, "store.db"), seed: join(dir, "seed.json"), tools: { [TOOL]: ACT_TYPE },
       agent: "refund-agent", session: "s-1", proxy_id: "proxy-1", caller_id: "local",
       upstream: { command: process.execPath, args: [join(ROOT, "test", "support", "fake-upstream-stdio.ts")], env: { FAKE_UPSTREAM_LOG: log } },

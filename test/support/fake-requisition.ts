@@ -11,7 +11,7 @@ import { ACT_HASH_ALG, actHash, displayDigest, encode, sha256hex } from "./canon
 
 export const KEY_ID = "requisition_lab_dev_ed25519_v0";
 export const MLDSA_KEY_ID = "requisition_lab_dev_mldsa87_v0";
-const LABELS = { profile: "lab", signer: "dev", n6_profile: "not_followed", hands: "one-person (G-301)" };
+const LABELS = { profile: "lab", signer: "dev", n6_profile: "not_followed", hands: "one-person" };
 const PROPOSE_MEMBERS = new Set(["principal", "act_type", "act_hash", "act_hash_alg", "display", "class", "exp", "arm_statement_id"]);
 const EXECUTE_MEMBERS = new Set(["principal", "act_type", "act_hash", "act_hash_alg", "display_projection", "statement_id", "nonce", "not_after"]);
 

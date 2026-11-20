@@ -62,7 +62,26 @@ test("the installed package's bin is the MCP proxy, and it runs (a missing confi
 });
 
 test("the package ships the build, the licence files and nothing of the tests", () => {
-  assert.deepEqual(pkg.files, ["dist/src/", "dist/bin/", "NOTICE"]);
+  assert.deepEqual(pkg.files, ["dist/src/", "dist/bin/", "NOTICE", "README.md"]);
   assert.equal(pkg.private, undefined);
   assert.deepEqual(pkg.exports, { ".": { types: "./dist/src/index.d.ts", default: "./dist/src/index.js" } });
+});
+
+test("the package carries its page: a README that names the install command and the public entry points", () => {
+  const path = join(ROOT, "README.md");
+  assert.ok(existsSync(path), "README.md is missing: the registry page would be empty");
+  const text = readFileSync(path, "utf8");
+  assert.ok(text.startsWith(`# ${pkg.name}\n`), "the page starts with the package's name");
+  assert.ok(text.includes(`npm install ${pkg.name}@${pkg.version}`), "the page names the install command of this version");
+  for (const name of ["verifyRecord", "requisition-mcp-proxy", "float_refused", "Apache License 2.0"]) {
+    assert.ok(text.includes(name), `the page does not name ${name}`);
+  }
+});
+
+test("the package names its author, its repository, its home page and its issue tracker", () => {
+  const repo = "https://github.com/ScriptKittyOS/" + pkg.name;
+  assert.deepEqual(pkg.author, { name: "Sudo Apt Holdings LLC (Script Kitty OS & Labs)" });
+  assert.deepEqual(pkg.repository, { type: "git", url: `git+${repo}.git` });
+  assert.equal(pkg.homepage, `${repo}#readme`);
+  assert.deepEqual(pkg.bugs, { url: `${repo}/issues` });
 });

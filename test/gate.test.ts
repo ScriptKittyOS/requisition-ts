@@ -29,7 +29,7 @@ async function setup(o: FakeOptions = {}, g: { requirePq?: boolean; keys?: boole
   await fake.start();
   client = new Client({ baseUrl: fake.baseUrl, credential: fake.credential, principal: fake.principal, timeoutMs: 5000 });
   const keys = g.keys === false ? null : KeyRegistry.fromBytes(fake.keyFileBytes());
-  gate = new Gate(client, new Store(join(dir, "store.db"), clock.fn), { approvalBaseUrl: "http://127.0.0.1:4103", keys, clock: clock.fn, requirePq: g.requirePq ?? false });
+  gate = new Gate(client, new Store(join(dir, "store.db"), clock.fn), { approvalBaseUrl: "http://127.0.0.1:4000", keys, clock: clock.fn, requirePq: g.requirePq ?? false });
 }
 beforeEach(async () => setup());
 afterEach(async () => {
@@ -51,7 +51,7 @@ test("propose is deduplicated on act_hash: a second propose finds the open reque
   assert.equal(b.filedNow, false);
   assert.equal(fake.calls.filter((c) => c.method === "POST" && c.path === "/v1/sanction-requests").length, 1);
   assert.equal(a.status, "pending");
-  assert.equal(a.approvalUrl, "http://127.0.0.1:4103/approvals");
+  assert.equal(a.approvalUrl, "http://127.0.0.1:4000/approvals");
 });
 
 test("awaitDecision polls until sanctioned and checks the statement binds what was proposed", async () => {
@@ -60,7 +60,7 @@ test("awaitDecision polls until sanctioned and checks the statement binds what w
   const done = await gate.awaitDecision(s, args, { deadlineMs: 2000, pollMs: 5 });
   assert.equal(done.status, "sanctioned");
   assert.match(done.statementId!, /^[0-9a-f]{64}$/);
-  assert.equal(done.approvalUrl, `http://127.0.0.1:4103/approvals/${done.approvalId}`);
+  assert.equal(done.approvalUrl, `http://127.0.0.1:4000/approvals/${done.approvalId}`);
 });
 
 test("awaitDecision answers pending at its deadline, never sanctioned", async () => {

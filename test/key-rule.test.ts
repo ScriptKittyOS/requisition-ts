@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
-// THE KEY RULE in the TypeScript gate, the same one requisition's
-// lab_key_rule.ex writes and requisition-aws and bin/lab-verify run: status, the signing window against the record's
+// THE KEY RULE in the TypeScript gate, the same one the issuing server's
+// key rule writes and requisition-aws and bin/lab-verify run: status, the signing window against the record's
 // signed occurred_at (half open), the accepted signers. The 32 shared vectors (test/vectors/key_rule_vectors.v1.json,
-// a byte copy of requisition's lab/requisition_key_rule_vectors.v1.json, pinned below) are run over real Ed25519 and
+// a byte copy of requisition's key-rule vector file, pinned below) are run over real Ed25519 and
 // ML-DSA-87 signatures. Plus: a retirement reaches a running registry (reload), post-quantum by the pinned file's
 // policy and not by the record's own cosign claim, and the entry point's kms default.
 import { test } from "node:test";

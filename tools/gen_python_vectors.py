@@ -33,7 +33,7 @@ import subprocess
 import sys
 
 # the git tree of requisition-aws's requisition_aws/ folder (`git rev-parse HEAD:requisition_aws`)
-PINNED_TREE = "d7c9330bbdf5d28edfa97d30f93647c94cfcfcf5"
+PINNED_TREE = "9006aacc2210a0470fed1cc53503f47ff843522b"
 SEED = 20261110
 
 

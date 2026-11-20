@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
 // CanonicalPayload v3, the act hash, the display digest and Requisition's intake rules: a port of
-// requisition-aws requisition_aws/canonical.py, byte for byte. Every
-// file:line cited there (the Requisition version of 2026-10-26) applies here unchanged.
+// requisition-aws requisition_aws/canonical.py, byte for byte. What
+// that file says of the Requisition version of 2026-10-26 applies here unchanged.
 
 import { createHash } from "node:crypto";
 import { JsonRefusal, MAX_DEPTH, NumberLexeme, parseStrict } from "./json.ts";
@@ -12,7 +12,7 @@ export const ACT_HASH_ALG = "sha384+canonical_payload.v3";
 /** The labels this SDK can derive an act hash under. */
 // sha384+canonical_payload.v4 is not a label (withdrawn before release): encodeV4 is an encoder only.
 export const ACT_HASH_ALGS = [ACT_HASH_ALG] as const;
-export const MAX_INTEGER = 9_007_199_254_740_991; // display.ex:74, args_schema.ex:38
+export const MAX_INTEGER = 9_007_199_254_740_991; // Requisition's integer range at intake
 export const RESERVED_TOP_LEVEL = ["act_type", "members", "membership_digest", "cue_ready_digest", "emitter_mode"] as const;
 
 /** A value outside the encoder's domain. Codes as Python's, plus `integer_out_of_range` (JS only). */
@@ -56,6 +56,36 @@ function encString(value: string, path: Array<string | number>): string {
   return out + '"';
 }
 
+// A term that is not plain JSON data has no canonical bytes, in either version: an array with a hole, an extra own
+// property or a prototype other than Array.prototype, an object with a symbol key (an `arguments` object has one), a
+// property whose getter throws. Both encoders refuse it `unencodable` (test/canonical-v3-terms.test.ts,
+// test/canonical-v4-terms.test.ts). Version 3 is frozen for VALID input: for every term that is plain JSON data,
+// enc() writes the bytes it always wrote (the stored corpora under test/vectors pin them).
+
+/** One own property, read once; a getter that throws is `unencodable`, never the caller's own error. */
+function readOwn(holder: any, key: string | number, path: Array<string | number>): unknown {
+  try {
+    return holder[key];
+  } catch {
+    throw new CanonicalRefusal("unencodable", path);
+  }
+}
+
+/** The elements of an array that is exactly a dense JSON array: Array.prototype, an own element at EVERY index, and no
+ * other own property (no extra name, no symbol). The index walk uses hasOwnProperty: forEach and map skip holes, and
+ * join writes a hole as nothing, which is how `[ ,1]` became the non-JSON bytes `[,1]`. Both encoders read an array
+ * through this function. */
+function denseItems(value: unknown[], path: Array<string | number>): unknown[] {
+  if (Object.getPrototypeOf(value) !== Array.prototype) throw new CanonicalRefusal("unencodable", path); // a subclass may render itself
+  const items: unknown[] = [];
+  for (let i = 0; i < value.length; i++) {
+    if (!Object.prototype.hasOwnProperty.call(value, i)) throw new CanonicalRefusal("unencodable", [...path, i]); // a hole
+    items.push(readOwn(value, i, [...path, i]));
+  }
+  if (Reflect.ownKeys(value).length !== value.length + 1) throw new CanonicalRefusal("unencodable", path); // `length` is the +1
+  return items;
+}
+
 function enc(value: unknown, path: Array<string | number>): string {
   if (value === null) return "null";
   if (value === true) return "true";
@@ -65,19 +95,27 @@ function enc(value: unknown, path: Array<string | number>): string {
     if (!Number.isSafeInteger(value)) throw new CanonicalRefusal("integer_out_of_range", path);
     return value === 0 ? "0" : String(value);
   }
+  // Requisition's version 3 encoder writes ANY integer as its decimal digits (test/vectors/elixir/int_cases.json). A
+  // number beyond 2^53 - 1 is refused above because it no longer holds the digits the caller meant; a bigint holds
+  // them exactly, so it is written, inside the safe range too (the same bytes as the number).
+  if (typeof value === "bigint") return value.toString();
   if (value instanceof NumberLexeme) throw new CanonicalRefusal("float_refused", path);
   if (typeof value === "string") return encString(value, path);
-  if (Array.isArray(value)) return "[" + value.map((v, i) => enc(v, [...path, i])).join(",") + "]";
+  if (Array.isArray(value)) return "[" + denseItems(value, path).map((v, i) => enc(v, [...path, i])).join(",") + "]";
   if (isPlainObject(value)) {
+    // a symbol key is not a JSON name; an `arguments` object is refused here too (it carries Symbol.iterator)
+    if (Object.getOwnPropertySymbols(value).length > 0) throw new CanonicalRefusal("unencodable", path);
     const keys = Object.keys(value);
     for (const k of keys) encString(k, [...path, k]);
     keys.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)); // UTF-16 code units = the RFC 8785 sort
-    return "{" + keys.map((k) => encString(k, path) + ":" + enc(value[k], [...path, k])).join(",") + "}";
+    return "{" + keys.map((k) => encString(k, path) + ":" + enc(readOwn(value, k, [...path, k]), [...path, k])).join(",") + "}";
   }
   throw new CanonicalRefusal("unencodable", path);
 }
 
-/** The CanonicalPayload v3 bytes of `value` (objects, arrays, strings, safe integers, booleans, null). */
+/** The CanonicalPayload v3 bytes of `value` (objects, arrays, strings, integers, booleans, null), or a
+ * CanonicalRefusal: a term that is not plain JSON data is `unencodable`. An integer is a safe-integer number or a
+ * bigint of any size; a number beyond 2^53 - 1 is `integer_out_of_range`. */
 export function encode(value: unknown): Buffer {
   return Buffer.from(enc(value, []), "utf8");
 }
@@ -85,21 +123,21 @@ export function encode(value: unknown): Buffer {
 // --- canonical_payload.v4: a strict subset of RFC 8785 ----------------------------------------------
 //
 // For every input encodeV4 accepts, its bytes are exactly the bytes RFC 8785 prescribes; everything else is refused
-// here, by the encoder (Requisition's CanonicalPayload.V4; the shared vectors are test/vectors/canonical_v4). It
+// here, by the encoder (Requisition's version 4 encoder; the shared vectors are test/vectors/canonical_v4). It
 // differs from enc() above in four places, each a narrowing: control characters escape in LOWER-case hex (RFC 8785
 // 3.2.2.2); a lone surrogate is `lone_surrogate`; an integer outside +-(2^53-1) is `integer_out_of_range` whatever
 // carried it (a number, a bigint, a NumberLexeme); nesting stops at MAX_DEPTH (64) containers, `too_deep`. Floats
 // stay refused (`float_refused`): version 4 admits no decimals. The reader, canonicalizeV4, also refuses the
 // integer lexeme -0 (`negative_zero`): RFC 8785 erratum 7920 (Verified) says a parser SHOULD error on -0, which the
 // standard writes 0; encodeV4 is not a reader and writes the number -0 as 0. A term that is not plain JSON data is
-// `unencodable`: an array with a hole or an extra own property or a prototype other than Array.prototype, an object
-// with a symbol key (an `arguments` object has one), a property whose getter throws (test/canonical-v4-terms.test.ts; JSON
-// text cannot express these, so the shared vectors cannot).
+// `unencodable`, as in version 3 (the note above enc()): an array with a hole or an extra own property or a prototype
+// other than Array.prototype, an object with a symbol key (an `arguments` object has one), a property whose getter
+// throws (test/canonical-v4-terms.test.ts; JSON text cannot express these, so the shared vectors cannot).
 //
 // REASON PRECEDENCE, when a text has more than one fault. The reason is a function of the text alone, the same in all four
-// implementations (Requisition's CanonicalPayload.V4, requisition-aws's canonical.py, its offline verifier's copy and this
+// implementations (Requisition's version 4 encoder, requisition-aws's canonical.py, its offline verifier's copy and this
 // canonicalizeV4); the rows of group "two-faults" in test/vectors/canonical_v4/vectors.jsonl pin it, and requisition's
-// bin/canonical-v4-compare compares the reason code of every row. The text is refused with the FIRST reason of this list
+// four-way comparison tool compares the reason code of every row. The text is refused with the FIRST reason of this list
 // that applies, whatever the positions of the faults:
 //   1. invalid_utf8      the bytes are not UTF-8;
 //   2. too_deep          more than 64 nested containers, counted by a scan of the brackets outside strings alone (a double
@@ -126,29 +164,6 @@ function encStringV4(value: string, path: Array<string | number>): string {
     else out += ch;
   }
   return out + '"';
-}
-
-/** One own property, read once; a getter that throws is `unencodable`, never the caller's own error. */
-function readOwn(holder: any, key: string | number, path: Array<string | number>): unknown {
-  try {
-    return holder[key];
-  } catch {
-    throw new CanonicalRefusal("unencodable", path);
-  }
-}
-
-/** The elements of an array that is exactly a dense JSON array: Array.prototype, an own element at EVERY index, and no
- * other own property (no extra name, no symbol). The index walk uses hasOwnProperty: forEach and map skip holes, and
- * join writes a hole as nothing, which is how `[ ,1]` became the non-JSON bytes `[,1]`. */
-function denseItems(value: unknown[], path: Array<string | number>): unknown[] {
-  if (Object.getPrototypeOf(value) !== Array.prototype) throw new CanonicalRefusal("unencodable", path); // a subclass may render itself
-  const items: unknown[] = [];
-  for (let i = 0; i < value.length; i++) {
-    if (!Object.prototype.hasOwnProperty.call(value, i)) throw new CanonicalRefusal("unencodable", [...path, i]); // a hole
-    items.push(readOwn(value, i, [...path, i]));
-  }
-  if (Reflect.ownKeys(value).length !== value.length + 1) throw new CanonicalRefusal("unencodable", path); // `length` is the +1
-  return items;
 }
 
 function encV4(value: unknown, path: Array<string | number>, depth: number): string {
@@ -267,14 +282,16 @@ function encoderFor(alg: string): (value: unknown) => Buffer {
   throw new CanonicalRefusal("act_hash_alg_unknown", []);
 }
 
-/** The bytes ActHash.derive/3 hashes: the arguments object with "act_type" put inside, under `alg`'s encoder. */
+/** The bytes Requisition's act hash is taken over: the arguments object with "act_type" put inside, under `alg`'s encoder. */
 export function preimage(actType: string, args: unknown, alg: string = ACT_HASH_ALG): Buffer {
   const encoder = encoderFor(alg);
   if (!isPlainObject(args)) throw new CanonicalRefusal("not_an_object", []);
   if (Object.prototype.hasOwnProperty.call(args, "act_type")) throw new CanonicalRefusal("act_type_member_reserved", ["act_type"]);
   if (typeof actType !== "string" || actType === "") throw new CanonicalRefusal("act_type_not_a_string", []);
+  // the copy must not hide what the encoder refuses: a symbol key is not copied, and a getter is read here
+  if (Object.getOwnPropertySymbols(args).length > 0) throw new CanonicalRefusal("unencodable", []);
   const withType: Record<string, unknown> = Object.create(null);
-  for (const k of Object.keys(args)) withType[k] = args[k];
+  for (const k of Object.keys(args)) withType[k] = readOwn(args, k, [k]);
   withType["act_type"] = actType;
   return encoder(withType);
 }
@@ -285,12 +302,12 @@ export function actHash(actType: string, args: unknown, alg: string = ACT_HASH_A
   return createHash("sha384").update(preimage(actType, args, alg)).digest("hex");
 }
 
-/** An argument row's display_digest / display_projection_digest (effector.ex:113-118). */
+/** An argument row's display_digest / display_projection_digest (as Requisition computes it). */
 export function displayDigest(args: unknown): string {
   return createHash("sha256").update(encode(args)).digest("hex");
 }
 
-// --- the redactor (redaction.ex), byte mode -----------------------------------------------------
+// --- the redactor (Requisition's), byte mode -----------------------------------------------------
 //
 // Requisition runs PCRE without the `u` flag over UTF-8 bytes: \w, \s, \b and /i are ASCII-only and `.`
 // is one byte. Each pattern here runs over a latin1 view of the UTF-8 bytes (one char per byte), with \s
@@ -300,7 +317,7 @@ export function displayDigest(args: unknown): string {
 const S = "[\\t\\n\\v\\f\\r ]"; // PCRE/Python bytes \s
 const NS = "\\t\\n\\v\\f\\r "; // the same, inside a class
 const ANY = "[^\\n]"; // `.` without DOTALL
-const SECRET_KEY_WORDS = // redaction.ex:146-149
+const SECRET_KEY_WORDS = // the redactor's secret key words
   "[A-Za-z0-9_\\-]*(?:api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|" +
   "private[_-]?key|client[_-]?secret|secret|password|passwd|pwd|token|" +
   "authorization|bearer|passphrase|userinfo|cookie)[A-Za-z0-9_\\-]*" +
@@ -368,7 +385,7 @@ function fromBytes(latin1: string): string {
   return out;
 }
 
-/** Redaction.redact_text(value, :untrusted) (redaction.ex:319-330), step for step. `configuredSecrets`
+/** Requisition's redactor in its untrusted-text mode, step for step. `configuredSecrets`
  * stands in for the server's env secrets, which an adapter cannot read. */
 export function redactText(value: string, configuredSecrets: readonly string[] = []): string {
   let data = toBytes(value);
@@ -387,16 +404,16 @@ export function redactText(value: string, configuredSecrets: readonly string[] =
   return fromBytes(data);
 }
 
-/** Would Redaction.redact_text/1 change `value`? (display.ex:95) */
+/** Would Requisition's redactor change `value`? */
 export function wouldRedact(value: string, configuredSecrets: readonly string[] = []): boolean {
   return redactText(value, configuredSecrets) !== value;
 }
 
 // --- intake -----------------------------------------------------------------------------------
 
-const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u; // display.ex:75
+const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u; // refused by Requisition's check of a displayed value
 
-/** Display.check_value/1 for a string, in its order (display.ex:90-98). */
+/** Requisition's check of a displayed string, in its order. */
 export function checkString(value: unknown, path = "", configuredSecrets: readonly string[] = []): void {
   if (typeof value !== "string") throw new IntakeRefusal("malformed_member", path);
   if (!value.isWellFormed()) throw new IntakeRefusal("malformed_member", path);
@@ -457,7 +474,7 @@ export function checkArguments(args: unknown, configuredSecrets: readonly string
   checkValue(args, "", configuredSecrets);
 }
 
-// --- the argument schema (args_schema.ex), the facets an adapter can check alone ------------------
+// --- the argument schema (Requisition's), the facets an adapter can check alone ------------------
 
 const TYPES = new Set(["i", "s", "enum", "b", "list", "obj"]);
 const FACETS: Record<string, string[]> = {
@@ -469,7 +486,7 @@ const cpLength = (s: string) => [...s].length; // Python len(): code points
 
 export type SchemaEntry = { path: string; type: string; required: boolean; [facet: string]: unknown };
 
-/** A path-form display_schema, validated locally before propose (args_schema.ex:1-26). Requisition
+/** A path-form display_schema, validated locally before propose. Requisition
  * re-validates at propose and its answer counts. Unported facets are refused at construction. */
 export class ArgsSchema {
   readonly byPath: Map<string, SchemaEntry> = new Map();
@@ -501,7 +518,7 @@ export class ArgsSchema {
     return out;
   }
 
-  /** Shape first, then facets, as ArgsSchema.validate/2 (args_schema.ex:93-101). */
+  /** Shape first, then facets, in the order of Requisition's schema validation. */
   validate(args: unknown, configuredSecrets: readonly string[] = []): void {
     if (!isPlainObject(args)) throw new IntakeRefusal("malformed_member", "");
     refuseFloat(args);

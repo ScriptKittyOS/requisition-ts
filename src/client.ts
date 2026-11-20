@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
 // A client for Requisition's lab /v1 API: a port of requisition-aws requisition_aws/client.py.
-// Routes (router.ex:8-14, :114-124 in the Requisition version of 2026-10-26) and bodies are client.py's, byte for byte (the canonical
+// Routes (those of the Requisition version of 2026-10-26) and bodies are client.py's, byte for byte (the canonical
 // encoder), including the lookup and outcome routes behind the same feature detection: 404 route_unknown / 405
 // method_not_allowed mean "this server predates the route", remembered; idempotency_key is sent only after
 // the lookup route answered 200. Every answer is read by the strict JSON reader. The bearer credential is
@@ -14,8 +14,8 @@ import { ACT_HASH_ALG, actHash, encode } from "./canonical.ts";
 import { parseBounded } from "./json.ts";
 import { isPlainObject } from "./util.ts";
 
-export const NONCE_FORM = /^[A-Za-z0-9_-]{1,128}$/; // execute.ex:103
-export const INSTANT_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/; // ids.ex:9-10
+export const NONCE_FORM = /^[A-Za-z0-9_-]{1,128}$/; // the nonce form Requisition accepts at execute
+export const INSTANT_FORM = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/; // Requisition's instant form
 export const UUID_FORM = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 export const HEX64 = /^[0-9a-f]{64}$/;
 export const HEX96 = /^[0-9a-f]{96}$/;
@@ -52,7 +52,7 @@ export class RequisitionRefused extends RequisitionError {
   }
 }
 
-/** The spec's instant spelling (ids.ex:30-32). */
+/** The spec's instant spelling. */
 export function instant(t: Date): string {
   return new Date(Math.floor(t.getTime() / 1000) * 1000).toISOString().replace(".000Z", "Z");
 }

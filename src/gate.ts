@@ -13,8 +13,8 @@ import type { KeyRegistry, Envelope } from "./keys.ts";
 import { Store, type Admission } from "./store.ts";
 import { codePointCompare, isPlainObject, sha256hex, sleep } from "./util.ts";
 
-export const DECISION_TYPE = "requisition.lab.decision.v0"; // execute.ex:101
-export const STATEMENT_TYPE = "requisition.lab.statement.v0"; // sanction_requests.ex:77
+export const DECISION_TYPE = "requisition.lab.decision.v0"; // the receipt_type Requisition signs into a decision
+export const STATEMENT_TYPE = "requisition.lab.statement.v0"; // the receipt_type Requisition signs into a statement
 export const OUTCOME_TYPE = "requisition.lab.outcome.v0"; // the outcome record type
 export const ENVELOPE = ["signature", "key_id", "signed_payload", "receipt_hash"] as const;
 export const CLOSING_DENIES = new Set(["statement_spent", "approval_revoked", "approval_expired_at_execution",
@@ -161,7 +161,7 @@ export class Gate {
 
   constructor(client: Client, store: Store, o: GateOptions) {
     const nas = o.notAfterSeconds ?? 120;
-    if (!(nas > 0 && nas <= 300)) throw new Error("notAfterSeconds must be in (0, 300]"); // execute.ex:102
+    if (!(nas > 0 && nas <= 300)) throw new Error("notAfterSeconds must be in (0, 300]"); // Requisition's bound on not_after
     if (o.requirePq && !o.keys) throw new Error("require_pq needs a pinned key file: an unchecked signature proves nothing");
     this.client = client;
     this.store = store;
@@ -429,7 +429,7 @@ export class Gate {
     return admission;
   }
 
-  /** An allow may be acted on only before its signed exec_not_after (execute.ex:601-605). */
+  /** An allow may be acted on only before its signed exec_not_after. */
   runnable(decision: Decision): boolean {
     const until = parseInstant(decision.execNotAfter);
     return decision.allowed && until !== null && this.now().getTime() < until.getTime();

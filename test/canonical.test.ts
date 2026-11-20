@@ -18,12 +18,12 @@ const intake = load("python/intake.json");
 // a number with a fraction (a NumberLexeme), as it does when the MCP proxy reads a tool call.
 const intakeLexemes = parseStrict(readFileSync(join(VECTORS, "python", "intake.json"))) as any;
 
-test("encode equals Requisition's CanonicalPayload.encode/1 on the 1,500-term Elixir corpus", () => {
+test("encode equals Requisition's canonical payload encoder on the 1,500-term Elixir corpus", () => {
   const cases = load("elixir/enc_cases.json"), answers = load("elixir/enc_out.json");
   cases.forEach((term: unknown, i: number) => assert.deepEqual(c.encode(term), b64(answers[i]), `case ${i}`));
 });
 
-test("redactText equals Requisition's Redaction.redact_text/1 on the 4,010-string Elixir corpus (byte mode)", () => {
+test("redactText equals Requisition's redactor on the 4,010-string Elixir corpus (byte mode)", () => {
   const cases: string[] = load("elixir/redact_cases.json"), answers: string[] = load("elixir/redact_out.json");
   const mismatches = cases.filter((s, i) => c.redactText(s) !== answers[i]);
   assert.deepEqual(mismatches.slice(0, 5), []);

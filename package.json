@@ -3,7 +3,17 @@
   "version": "0.1.0",
   "description": "TypeScript SDK and MCP proxy for Requisition's lab /v1 API (byte-compatible with requisition-aws).",
   "license": "Apache-2.0",
-  "author": "Sudo Apt Holdings LLC (Script Kitty OS & Labs)",
+  "author": {
+    "name": "Sudo Apt Holdings LLC (Script Kitty OS & Labs)"
+  },
+  "homepage": "https://github.com/ScriptKittyOS/requisition-ts#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ScriptKittyOS/requisition-ts.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ScriptKittyOS/requisition-ts/issues"
+  },
   "type": "module",
   "exports": {
     ".": {
@@ -17,7 +27,8 @@
   "files": [
     "dist/src/",
     "dist/bin/",
-    "NOTICE"
+    "NOTICE",
+    "README.md"
   ],
   "engines": {
     "node": ">=22.18.0"

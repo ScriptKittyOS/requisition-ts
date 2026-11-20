@@ -4,7 +4,7 @@
 // is the four-field envelope {signature, key_id, signed_payload, receipt_hash}; the signature covers the UTF-8
 // bytes of signed_payload. A raw key whose length or public_key_fingerprint does not match is skipped; a key id
 // twice is an error. Ed25519 by node:crypto; ML-DSA-87 by src/pq.ts.
-// THE KEY RULE (requisition lab_key_rule.ex is its text and lab/requisition_key_rule_vectors.v1.json its
+// THE KEY RULE (the issuing server's key rule is its text and test/vectors/key_rule_vectors.v1.json its
 // vectors, run against every verifier): for a record whose signed `occurred_at` is T and a key entry E, in this
 // order: status compromised/revoked -> key_revoked; status not active/retired (or retired with no valid_to) ->
 // key_status_unusable; valid_from/valid_to unreadable -> key_window_unreadable; T unreadable ->
@@ -18,6 +18,7 @@
 import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { ed25519 } from "@noble/curves/ed25519.js";
+import { configSeconds } from "./config.ts";
 import { parseBounded } from "./json.ts";
 import { MLDSA87_PUBLIC_BYTES, ensureTree, verifyMldsa87 } from "./pq.ts";
 import { isPlainObject, sha256hex } from "./util.ts";
@@ -265,7 +266,8 @@ export class KeyRegistry {
 }
 
 /** The proxy's key configuration (`requisition.keys_file` and its siblings): `accept_signers` defaults to ["kms"] (KMS
- * custody bounds what verifies; "any" lifts it; an empty list is refused) and `keys_max_age_seconds` to 300. */
+ * custody bounds what verifies; "any" lifts it; an empty list is refused) and `keys_max_age_seconds` to 300 (a finite
+ * number above zero; anything else is a ConfigError, src/config.ts). */
 export function keysFromConfig(r: { keys_file?: string; accept_signers?: unknown; keys_max_age_seconds?: number }): KeyRegistry {
   if (!r.keys_file) throw new KeyFileError("requisition.keys_file is required: an unchecked allow is never forwarded");
   let accept: string[] | null;
@@ -273,5 +275,6 @@ export function keysFromConfig(r: { keys_file?: string; accept_signers?: unknown
   else if (r.accept_signers === "any") accept = null;
   else if (Array.isArray(r.accept_signers) && r.accept_signers.length > 0 && r.accept_signers.every((x) => typeof x === "string" && x !== "")) accept = r.accept_signers as string[];
   else throw new KeyFileError('requisition.accept_signers is a non-empty list of signer labels, or "any"');
-  return KeyRegistry.fromFile(r.keys_file, { acceptSigners: accept, maxAgeSeconds: r.keys_max_age_seconds ?? 300 });
+  const maxAgeSeconds = configSeconds(r as Record<string, unknown>, "requisition", "keys_max_age_seconds", 300);
+  return KeyRegistry.fromFile(r.keys_file, { acceptSigners: accept, maxAgeSeconds });
 }
