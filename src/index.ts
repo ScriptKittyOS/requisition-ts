@@ -4,8 +4,8 @@
 // (test/pq-keys-verify.test.ts enumerates every src module's exports to prove it).
 export { ACT_HASH_ALG, ACT_HASH_ALGS, ArgsSchema, CanonicalRefusal, IntakeRefusal, actHash, canonicalizeV4, checkArguments, displayDigest, encode, encodeV4, preimage } from "./canonical.ts";
 export { Client, RequisitionError, RequisitionRefused, RequisitionUnavailable, type ClientOptions } from "./client.ts";
-export { FenceRefused, Gate, RecordInvalid, StaleExecute, argumentsObject, resultDigest, type Decision, type GateOptions, type Sanction } from "./gate.ts";
-export { JsonRefusal, NumberLexeme, parseStrict } from "./json.ts";
+export { ADOPT_WARNING, AllowExpired, FenceRefused, Gate, RecordInvalid, ReleaseRefused, StaleExecute, argumentsObject, resultDigest, type Decision, type GateOptions, type Sanction } from "./gate.ts";
+export { JsonRefusal, NumberLexeme, parseBounded, parseStrict } from "./json.ts";
 export { KeyFileError, KeyRegistry, keyStanding, keysFromConfig, type Envelope } from "./keys.ts";
 export { PinnedTreeChanged } from "./pq.ts";
 export { ToolRegistry } from "./registry.ts";

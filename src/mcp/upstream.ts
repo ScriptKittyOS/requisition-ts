@@ -4,36 +4,109 @@
 // and Streamable HTTP (Accept both JSON and SSE; MCP-Protocol-Version, Mcp-Method, Mcp-Name with the base64
 // sentinel; Mcp-Param-* headers given by the proxy). An SSE answer is read until the response with the
 // request's id; a stream that ends or breaks first is an error (the proxy treats it as "outcome unknown").
+// One configured origin: HttpUpstream follows no redirect (a 30x is an error, so the approved call never goes
+// to an origin nobody configured), and no upstream answer is read past MAX_UPSTREAM_ANSWER_BYTES: an HTTP answer (JSON
+// or SSE, counted over the whole response) or one line from the child. Past it the answer is refused unread (the
+// proxy then says the outcome is unknown).
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { createInterface } from "node:readline";
+import { MAX_ANSWER_BYTES } from "../client.ts";
 import { JsonRefusal, parseStrict } from "../json.ts";
 import { isPlainObject } from "../util.ts";
 import { encodeHeaderValue } from "./headers.ts";
 import { META_VERSION, type Json, type Upstream } from "./proxy.ts";
+
+/** The most bytes of one upstream answer the proxy reads: the bound the client keeps on Requisition's answers (1 MiB). */
+export const MAX_UPSTREAM_ANSWER_BYTES = MAX_ANSWER_BYTES;
+const tooLarge = () => new Error(`the upstream answered more than ${MAX_UPSTREAM_ANSWER_BYTES} bytes; refused unread`);
+
+/** The names of the proxy's own environment an upstream child always gets; nothing else of it unless listed. */
+export const UPSTREAM_ENV_ALLOWED = ["PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR"] as const;
+
+export type ChildEnvOptions = {
+  /** Values written in the configuration (upstream.env). */
+  env?: Record<string, string>;
+  /** Names of the proxy's environment the operator lists to pass on (upstream.pass_env). */
+  passEnv?: readonly string[];
+  /** Secrets never handed to the child (the proxy's credential): a value holding one refuses. */
+  withhold?: readonly string[];
+};
+
+/** The child's environment: the allow-listed names and the listed names, read from `from`, then the written values.
+ * Throws when any value holds a withheld secret (the child is then never started). */
+export function upstreamEnv(o: ChildEnvOptions, from: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of [...UPSTREAM_ENV_ALLOWED, ...(o.passEnv ?? [])]) {
+    const v = from[name];
+    if (typeof v === "string") out[name] = v;
+  }
+  for (const [name, v] of Object.entries(o.env ?? {})) out[name] = v;
+  for (const secret of o.withhold ?? []) {
+    if (!secret) continue;
+    const holding = Object.keys(out).filter((name) => out[name].includes(secret));
+    if (holding.length) throw new Error(`the upstream child's environment would hold the proxy's credential (${holding.join(", ")}); refused`);
+  }
+  return out;
+}
 
 export class StdioUpstream implements Upstream {
   private readonly child: ChildProcess;
   private readonly pending = new Map<string, { resolve: (v: Json) => void; reject: (e: Error) => void }>();
   private exited = false;
 
-  constructor(command: string, args: string[], o: { env?: Record<string, string>; cwd?: string } = {}) {
-    this.child = spawn(command, args, { cwd: o.cwd, env: { ...process.env, ...(o.env ?? {}) }, stdio: ["pipe", "pipe", "inherit"] });
-    const rl = createInterface({ input: this.child.stdout!, crlfDelay: Infinity });
-    rl.on("line", (line) => {
-      let msg: unknown;
-      try { msg = parseStrict(line); } catch (error) { if (error instanceof JsonRefusal) return; throw error; }
-      if (!isPlainObject(msg) || !("id" in msg)) return; // request-scoped notifications are dropped in v0
-      const key = JSON.stringify(msg.id);
-      const waiter = this.pending.get(key);
-      if (waiter) { this.pending.delete(key); waiter.resolve(msg); }
+  /** The child gets an allow-listed environment (upstreamEnv), never the whole of the proxy's. */
+  constructor(command: string, args: string[], o: ChildEnvOptions & { cwd?: string } = {}) {
+    const env = upstreamEnv(o);
+    this.child = spawn(command, args, { cwd: o.cwd, env, stdio: ["pipe", "pipe", "inherit"] });
+    // one message per line; a line is kept only up to MAX_UPSTREAM_ANSWER_BYTES: a longer one is dropped unread, and
+    // every request waiting fails (which of them it answered cannot be known)
+    let parts: Buffer[] = [];
+    let size = 0;
+    let dropping = false;
+    this.child.stdout!.on("data", (chunk: Buffer) => {
+      let start = 0;
+      for (;;) {
+        const nl = chunk.indexOf(0x0a, start);
+        const piece = nl < 0 ? chunk.subarray(start) : chunk.subarray(start, nl);
+        if (!dropping) {
+          size += piece.length;
+          if (size > MAX_UPSTREAM_ANSWER_BYTES) {
+            dropping = true;
+            parts = [];
+            this.failAll(tooLarge());
+          } else parts.push(piece);
+        }
+        if (nl < 0) return;
+        if (!dropping) {
+          let line = Buffer.concat(parts).toString("utf8");
+          if (line.endsWith("\r")) line = line.slice(0, -1);
+          this.onLine(line);
+        }
+        parts = [];
+        size = 0;
+        dropping = false;
+        start = nl + 1;
+      }
     });
     this.child.on("exit", () => {
       this.exited = true;
-      for (const w of this.pending.values()) w.reject(new Error("the upstream process exited"));
-      this.pending.clear();
+      this.failAll(new Error("the upstream process exited"));
     });
     this.child.on("error", () => { this.exited = true; });
+  }
+
+  private failAll(error: Error): void {
+    for (const w of this.pending.values()) w.reject(error);
+    this.pending.clear();
+  }
+
+  private onLine(line: string): void {
+    let msg: unknown;
+    try { msg = parseStrict(line); } catch (error) { if (error instanceof JsonRefusal) return; throw error; }
+    if (!isPlainObject(msg) || !("id" in msg)) return; // request-scoped notifications are dropped in v0
+    const key = JSON.stringify(msg.id);
+    const waiter = this.pending.get(key);
+    if (waiter) { this.pending.delete(key); waiter.resolve(msg); }
   }
 
   async request(msg: Json, o: { timeoutMs?: number } = {}): Promise<Json | null> {
@@ -85,15 +158,33 @@ export class HttpUpstream implements Upstream {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), o.timeoutMs ?? this.timeoutMs);
     try {
-      const res = await fetch(this.url, { method: "POST", headers, body: JSON.stringify(msg), signal: controller.signal });
-      if (!("id" in msg)) return null;
+      // redirect "error": a 30x is refused (a TypeError), never followed to another origin
+      const res = await fetch(this.url, { method: "POST", headers, body: JSON.stringify(msg), signal: controller.signal, redirect: "error" });
+      if (!("id" in msg)) { res.body?.cancel().catch(() => {}); return null; }
+      const declared = Number(res.headers.get("content-length") ?? NaN);
+      if (Number.isFinite(declared) && declared > MAX_UPSTREAM_ANSWER_BYTES) { res.body?.cancel().catch(() => {}); throw tooLarge(); }
       const type = res.headers.get("content-type") ?? "";
       if (type.includes("text/event-stream")) return await this.readSse(res, msg.id);
-      const parsed = parseStrict(Buffer.from(await res.arrayBuffer()));
+      const parsed = parseStrict(await HttpUpstream.readBounded(res));
       if (!isPlainObject(parsed)) throw new Error("the upstream answered no JSON-RPC object");
       return parsed;
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  /** The body, read up to MAX_UPSTREAM_ANSWER_BYTES; past it the read is cancelled and refused. */
+  private static async readBounded(res: Response): Promise<Buffer> {
+    if (!res.body) return Buffer.alloc(0);
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return Buffer.concat(chunks);
+      size += value.length;
+      if (size > MAX_UPSTREAM_ANSWER_BYTES) { reader.cancel().catch(() => {}); throw tooLarge(); }
+      chunks.push(value);
     }
   }
 
@@ -102,10 +193,13 @@ export class HttpUpstream implements Upstream {
     const decoder = new TextDecoder();
     let buffer = "";
     let data: string[] = [];
+    let size = 0; // every byte of the stream counts, comments and other events included
     const reader = res.body.getReader();
     for (;;) {
       const { value, done } = await reader.read();
       if (done) throw new Error("the stream ended before the response");
+      size += value.length;
+      if (size > MAX_UPSTREAM_ANSWER_BYTES) { reader.cancel().catch(() => {}); throw tooLarge(); }
       buffer += decoder.decode(value, { stream: true });
       let nl: number;
       while ((nl = buffer.search(/\r\n|\r|\n/)) >= 0) {

@@ -50,7 +50,7 @@ const edRaw = Buffer.from(ed.publicKey.export({ format: "jwk" }).x!, "base64url"
 const KEY_ID = "requisition_lab_dev_ed25519_v0";
 const registry = () => KeyRegistry.fromBytes(Buffer.from(JSON.stringify({ entries: [{ key_id: KEY_ID, algorithm: "ed25519",
   public_key: edRaw.toString("base64"), public_key_fingerprint: sha256(edRaw), status: "active", valid_from: "2026-01-01T00:00:00Z",
-  valid_to: null, signer: "dev", profile: "lab" }] })));
+  valid_to: null, signer: "dev", profile: "lab" }] })), { acceptSigners: null });
 const KINDS: Record<string, string> = { decision: "requisition.lab.decision.v0", statement: "requisition.lab.statement.v0", cease: "requisition.lab.decision.v0",
   grant: "requisition.lab.caller_grant.v0" };
 

@@ -2,7 +2,8 @@
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
 // Tool -> act type registry (requisition-aws registry.py). A tool not registered is denied. G2: a v2 act
 // type's display_schema pins the approved tool digests; `pin` is the digest THIS form sends (one enum value is its
-// own pin, several need one named, a pin outside the enum refuses).
+// own pin, several need one named, a pin outside the enum refuses). The approval names the act type, not the tool, so
+// one act type is reached through one tool: a second tool name on an act type already bound is refused.
 
 import { readFileSync } from "node:fs";
 import { ArgsSchema } from "./canonical.ts";
@@ -17,6 +18,12 @@ export class ToolRegistry {
 
   register(toolName: string, actType: string, displaySchema?: unknown[] | null, pin?: string | null): ToolBinding {
     if (this.tools.has(toolName)) throw new Error(`tool ${JSON.stringify(toolName)} registered twice`);
+    for (const other of this.tools.values()) {
+      if (other.actType === actType) {
+        throw new Error(`tool ${JSON.stringify(toolName)}: act type ${JSON.stringify(actType)} is already bound to tool ${JSON.stringify(other.toolName)}; `
+          + "one act type is reached through one tool (an approval names the act type, not the tool)");
+      }
+    }
     const pinned = pinnedDigests(displaySchema);
     if (pin !== undefined && pin !== null && !pinned.includes(pin)) {
       throw new Error(`tool ${JSON.stringify(toolName)}: pin is not one of its act type's registered tool digests`);

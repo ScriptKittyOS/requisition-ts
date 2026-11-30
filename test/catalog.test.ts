@@ -66,9 +66,11 @@ test("G2: the registry pins a v2 binding (one digest: its own pin; a pin outside
   const one = r.register("a", "payments.refund_send_v2", cat.schema_v2.map((e: any) => (e.path === "tool_digest" ? { ...e, values: [cat.pinned_digests[0]] } : e)));
   assert.deepEqual(one.pinnedDigests, [cat.pinned_digests[0]]);
   assert.equal(one.pin, cat.pinned_digests[0]);
-  assert.equal(r.register("b", "payments.refund_send_v2", cat.schema_v2).pin, null);
-  assert.equal(r.register("c", "payments.refund_send_v2", cat.schema_v2, cat.pinned_digests[1]).pin, cat.pinned_digests[1]);
-  assert.throws(() => r.register("d", "payments.refund_send_v2", cat.schema_v2, "cd".repeat(48)), /not one of its act type's registered tool digests/);
+  // one act type is reached through one tool: each binding below is the act type's only one, in its own registry
+  assert.equal(new ToolRegistry().register("b", "payments.refund_send_v2", cat.schema_v2).pin, null);
+  assert.equal(new ToolRegistry().register("c", "payments.refund_send_v2", cat.schema_v2, cat.pinned_digests[1]).pin, cat.pinned_digests[1]);
+  assert.throws(() => new ToolRegistry().register("d", "payments.refund_send_v2", cat.schema_v2, "cd".repeat(48)), /not one of its act type's registered tool digests/);
+  assert.throws(() => r.register("b", "payments.refund_send_v2", cat.schema_v2), /already bound to tool "a"/);
   assert.deepEqual(r.register("e", "payments.refund_send", cat.schema_v2.filter((e: any) => e.path !== "tool_digest" && e.path !== "tool")
     .concat([{ path: "tool", type: "enum", required: true, values: ["payments.refund_send"] }])).pinnedDigests, []);
 });

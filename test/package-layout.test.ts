@@ -62,7 +62,7 @@ test("the installed package's bin is the MCP proxy, and it runs (a missing confi
 });
 
 test("the package ships the build, the licence files and nothing of the tests", () => {
-  assert.deepEqual(pkg.files, ["dist/src/", "dist/bin/", "NOTICE", "README.md"]);
+  assert.deepEqual(pkg.files, ["dist/src/", "dist/bin/", "NOTICE", "README.md", "CHANGELOG.md"]);
   assert.equal(pkg.private, undefined);
   assert.deepEqual(pkg.exports, { ".": { types: "./dist/src/index.d.ts", default: "./dist/src/index.js" } });
 });
@@ -72,7 +72,7 @@ test("the package carries its page: a README that names the install command and 
   assert.ok(existsSync(path), "README.md is missing: the registry page would be empty");
   const text = readFileSync(path, "utf8");
   assert.ok(text.startsWith(`# ${pkg.name}\n`), "the page starts with the package's name");
-  assert.ok(text.includes(`npm install ${pkg.name}@${pkg.version}`), "the page names the install command of this version");
+  assert.ok(text.includes(`npm install --save-exact ${pkg.name}@${pkg.version}`), "the page names the exact install command of this version");
   for (const name of ["verifyRecord", "requisition-mcp-proxy", "float_refused", "Apache License 2.0"]) {
     assert.ok(text.includes(name), `the page does not name ${name}`);
   }

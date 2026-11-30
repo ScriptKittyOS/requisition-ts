@@ -89,7 +89,7 @@ async function build(o: HarnessOptions, dir: string, clock: Clock,
   const client = new Client({ baseUrl: fake.baseUrl, credential: fake.credential, principal: fake.principal, timeoutMs: 5000 });
   const keyFile = o.keys === "other" ? new FakeRequisition().keyFileBytes() : fake.keyFileBytes();
   const store = new Store(join(dir, "store.db"), clock.fn, { busyTimeoutMs: o.busyTimeoutMs ?? 5000 });
-  const gate = new Gate(client, store, { approvalBaseUrl: "http://127.0.0.1:4000", keys: KeyRegistry.fromBytes(keyFile), clock: clock.fn,
+  const gate = new Gate(client, store, { approvalBaseUrl: "http://127.0.0.1:4000", keys: KeyRegistry.fromBytes(keyFile, { acceptSigners: null }), clock: clock.fn,
     requirePq: o.requirePq ?? false });
   const registry = new ToolRegistry();
   if (o.v2) registry.register(TOOL, V2, schemaV2(...o.v2.digests), o.v2.pin);

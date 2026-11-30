@@ -1,0 +1,188 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
+#
+# Release of requisition-ts, started by pushing a signed tag v<version>. SECURITY.md ("Verify this release") says how
+# to check what it publishes.
+#
+# Job "build" holds no secret and may only read the repository. It checks the tag (annotated, signed by a key in
+# RELEASE-SIGNERS, on the commit checked out), runs the type check and the whole test suite, builds the package file
+# from `git archive` of the tag, and fails unless the file has the reviewed SHA-256 committed in RELEASE-SHA256SUMS and
+# that list carries a valid ML-DSA-87 signature by a release key in RELEASE-KEYS.json.
+# Job "publish" runs only after a required reviewer approves it in the GitHub environment "release". Only this job can
+# obtain an OIDC token or write anything. It first checks the release keys against values held outside the repository:
+# the variables RELEASE_OPENPGP_FPRS (the accepted OpenPGP fingerprints) and RELEASE_MLDSA87_KEY_SHA256 (the SHA-256 of
+# the ML-DSA-87 release key) of the environment "release", set by the owner once and read only by a job that uses that
+# environment. The tag must be signed by one of those OpenPGP keys and RELEASE-SIGNERS must list exactly them; the
+# digest list must be signed by that ML-DSA-87 key and RELEASE-KEYS.json must list exactly it; any difference fails
+# the job before anything is written. Then it attests the files (SLSA build provenance, Sigstore), publishes the
+# reviewed package file itself to npm by trusted publishing (npm adds its own provenance statement), and creates the
+# GitHub release with every file, its notes naming the two variables' values.
+#
+# The trust root is those two variables together with the reviewer. RELEASE-SIGNERS(.asc) and RELEASE-KEYS.json at the
+# tag are checked against the variables, never trusted alone. The workflow that runs is the one at the tag, so a tag
+# whose workflow leaves the check out would not be stopped by it: the reviewer approves only a run of the reviewed
+# workflow, on the tag and commit the build job's summary names, and refuses one whose release keys changed unless the
+# owner changed the variables for that release.
+#
+# Node.js 22.23.2 comes from nodejs.org's tarball, checked by its SHA-256 (install-node.sh); npm 12.2.0 from the
+# registry's tarball, checked by its SHA-512 (install-npm.sh). Every action is pinned by the full commit of its release
+# tag, read from the action's own repository:
+#   actions/checkout v7.0.1, actions/upload-artifact v7.0.2, actions/download-artifact v8.0.2, actions/attest v4.2.2.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js 22.23.2 (pinned by SHA-256)
+        run: .github/release/install-node.sh "$RUNNER_TEMP"
+
+      - name: Install npm 12.2.0 (pinned by SHA-512)
+        run: .github/release/install-npm.sh "$RUNNER_TEMP"
+
+      - name: Check the tag
+        env:
+          TAG: ${{ github.ref_name }}
+          EXPECT_COMMIT: ${{ github.sha }}
+        run: |
+          # the checkout may hold the tag as a plain reference; fetch the tag object itself
+          git fetch --no-tags --force origin "+refs/tags/$TAG:refs/tags/$TAG"
+          version=$(node -p 'require("./package.json").version')
+          .github/release/verify-tag.sh "$TAG" "$version" "$EXPECT_COMMIT"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install the dependencies (package-lock.json, no install scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check the signature on the reviewed digests
+        run: |
+          node .github/release/verify-release-sums.mjs --sums RELEASE-SHA256SUMS \
+            --signature RELEASE-SHA256SUMS.mldsa87.json --keys RELEASE-KEYS.json
+
+      - name: Type check and test suite
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build
+        run: .github/release/build.sh "$GITHUB_SHA" "$RUNNER_TEMP/dist"
+
+      - name: Compare with the reviewed digests
+        run: .github/release/check-sums.sh RELEASE-SHA256SUMS "$RUNNER_TEMP/dist"
+
+      - name: Software bill of materials
+        run: |
+          mkdir "$RUNNER_TEMP/sbom"
+          npm sbom --sbom-format cyclonedx --omit dev --package-lock-only > "$RUNNER_TEMP/sbom/requisition-ts-$VERSION.cdx.json"
+
+      - name: Summary
+        run: |
+          {
+            echo "### requisition-ts $GITHUB_REF_NAME: built files (equal to RELEASE-SHA256SUMS)"
+            echo '```'
+            cat RELEASE-SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            ${{ runner.temp }}/dist/
+            ${{ runner.temp }}/sbom/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment:
+      name: release
+      url: https://www.npmjs.com/package/requisition-ts
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js 22.23.2 (pinned by SHA-256)
+        run: .github/release/install-node.sh "$RUNNER_TEMP"
+
+      - name: Install npm 12.2.0 (pinned by SHA-512)
+        run: .github/release/install-npm.sh "$RUNNER_TEMP"
+
+      - name: Check the release keys against the environment's values (held outside the repository)
+        env:
+          TAG: ${{ github.ref_name }}
+          EXPECT_COMMIT: ${{ github.sha }}
+          RELEASE_OPENPGP_FPRS: ${{ vars.RELEASE_OPENPGP_FPRS }}
+          RELEASE_MLDSA87_KEY_SHA256: ${{ vars.RELEASE_MLDSA87_KEY_SHA256 }}
+        run: |
+          # an unset variable is empty: both checks refuse it (usage, exit 2). The ML-DSA-87 check needs the locked
+          # @noble/post-quantum: installed from package-lock.json without install scripts
+          git fetch --no-tags --force origin "+refs/tags/$TAG:refs/tags/$TAG"
+          .github/release/verify-tag.sh --release-signers "$RELEASE_OPENPGP_FPRS" "$TAG" "${TAG#v}" "$EXPECT_COMMIT"
+          npm ci --ignore-scripts --no-audit --no-fund
+          node .github/release/verify-release-sums.mjs --sums RELEASE-SHA256SUMS \
+            --signature RELEASE-SHA256SUMS.mldsa87.json --keys RELEASE-KEYS.json \
+            --release-key "$RELEASE_MLDSA87_KEY_SHA256"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: _release
+
+      - name: Compare with the reviewed digests again
+        run: .github/release/check-sums.sh RELEASE-SHA256SUMS _release/dist
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        id: attest
+        with:
+          subject-path: |
+            _release/dist/*
+            _release/sbom/*
+
+      - name: Publish to npm (trusted publishing; the reviewed file itself)
+        run: |
+          set -- _release/dist/*.tgz
+          [ "$#" = 1 ] || { echo "expected one package file, found $#" >&2; exit 1; }
+          npm publish "$1" --access public --provenance
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          RELEASE_OPENPGP_FPRS: ${{ vars.RELEASE_OPENPGP_FPRS }}
+          RELEASE_MLDSA87_KEY_SHA256: ${{ vars.RELEASE_MLDSA87_KEY_SHA256 }}
+        run: |
+          assets="$RUNNER_TEMP/assets"
+          mkdir "$assets"
+          cp _release/dist/* _release/sbom/* "$assets/"
+          cp RELEASE-SHA256SUMS RELEASE-SHA256SUMS.mldsa87.json RELEASE-KEYS.json "$assets/"
+          cp "$BUNDLE" "$assets/$TAG.provenance.sigstore.json"
+          (cd "$assets" && sha256sum -- * > "$RUNNER_TEMP/ALL-ASSETS.sha256") && mv "$RUNNER_TEMP/ALL-ASSETS.sha256" "$assets/"
+          gh release create "$TAG" --verify-tag --title "requisition-ts $TAG" \
+            --notes "Files, digests and how to verify them: SECURITY.md (Verify this release). Release keys (the values of the release environment's variables, held outside the repository): OpenPGP fingerprint(s) $RELEASE_OPENPGP_FPRS; ML-DSA-87 key SHA-256 $RELEASE_MLDSA87_KEY_SHA256." "$assets"/*

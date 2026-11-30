@@ -5,6 +5,7 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { inspect } from "node:util";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, RequisitionRefused, RequisitionUnavailable, plaintextAllowed, instant, parseInstant } from "../src/client.ts";
@@ -139,6 +140,67 @@ test("a unix socket carries the same API", async () => {
   try {
     const uc = new Client({ baseUrl: base, credential: sockFake.credential, principal: sockFake.principal, unixSocket: join(dir, "r.sock") });
     assert.equal((await uc.propose(ACT_TYPE, args)).status, "pending");
+  } finally {
+    await sockFake.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- no answer is read past 1 MiB (an answer nobody has authenticated yet must not size what is kept) ------------------
+
+const LIMIT = 1024 * 1024;
+const refusedUnread = (e: any) => e instanceof RequisitionUnavailable && /more than 1048576 bytes; refused unread/.test(e.message);
+
+test("an answer over 1 MiB is refused unread on every route: the key file, a statement read, an execute, an error body", async () => {
+  const rid = "11111111-2222-4333-8444-555555555555";
+  const routes: Array<[string, number, () => Promise<unknown>]> = [
+    ["/v1/keys", 200, () => client.keys()],
+    ["/v1/sanction-requests/" + rid, 200, () => client.getRequest(rid)],
+    ["/v1/execute", 200, () => client.execute(Buffer.from("{}"))],
+    ["/v1/sanction-requests", 409, () => client.propose(ACT_TYPE, args)],
+  ];
+  for (const [path, status, run] of routes) {
+    fake.rawResponse = { path, status, body: "x".repeat(LIMIT + 1) };
+    await assert.rejects(run(), refusedUnread, path);
+  }
+  fake.rawResponse = { path: "/v1/keys", status: 200, body: "k".repeat(LIMIT) }; // exactly the bound: read
+  assert.equal((await client.keys()).length, LIMIT);
+});
+
+test("an answer over 1 MiB with no content-length (chunked) is refused once the bound is passed, not read to its end", async () => {
+  let written = 0;
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" }); // no content-length: chunked
+    const chunk = "y".repeat(64 * 1024);
+    const pump = () => {
+      while (written < 64 * LIMIT && !res.destroyed) {
+        written += chunk.length;
+        if (!res.write(chunk)) return void res.once("drain", pump);
+      }
+      res.end();
+    };
+    pump();
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const port = (server.address() as { port: number }).port;
+    const c = new Client({ baseUrl: `http://127.0.0.1:${port}`, credential: "c", principal: "p", timeoutMs: 5000 });
+    await assert.rejects(c.keys(), refusedUnread);
+    assert.ok(written < 64 * LIMIT, `the server was not read to its end (${written} bytes written)`);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test("over a unix socket too, an answer over 1 MiB is refused unread", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rq-"));
+  const sockFake = new FakeRequisition({ actTypes: { [ACT_TYPE]: null } });
+  const base = await sockFake.start(join(dir, "r.sock"));
+  try {
+    const uc = new Client({ baseUrl: base, credential: sockFake.credential, principal: sockFake.principal, unixSocket: join(dir, "r.sock") });
+    sockFake.rawResponse = { path: "/v1/keys", status: 200, body: "x".repeat(LIMIT + 1) };
+    await assert.rejects(uc.keys(), refusedUnread);
   } finally {
     await sockFake.stop();
     rmSync(dir, { recursive: true, force: true });

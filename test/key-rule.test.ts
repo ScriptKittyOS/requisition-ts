@@ -22,8 +22,8 @@ const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("he
 const doc = JSON.parse(readFileSync(VECTOR_FILE, "utf8"));
 
 test("the vector file is the pinned copy", () => {
-  assert.equal(sha256(readFileSync(VECTOR_FILE)), "91e08c1d96be2a6bd84b299166f8046ea7c9c8af8ff1b9dddaa584ca5362d517");
-  assert.equal(doc.vectors.length, 36);
+  assert.equal(sha256(readFileSync(VECTOR_FILE)), "8cc179ed05e26d72f988d2708a6db2330288934095e19125dc8bf92ab3fe1296");
+  assert.equal(doc.vectors.length, 61);
 });
 
 const ed = generateKeyPairSync("ed25519");
@@ -48,7 +48,7 @@ for (const algorithm of ["ed25519", "mldsa87"] as const) {
   for (const vector of doc.vectors) {
     test(`the key rule, ${algorithm}, vector ${vector.name}`, () => {
       const { file, envelope } = build(vector, algorithm);
-      const keys = KeyRegistry.fromBytes(file, vector.accept_signers === null ? {} : { acceptSigners: vector.accept_signers });
+      const keys = KeyRegistry.fromBytes(file, { acceptSigners: vector.accept_signers });
       assert.equal(keys.verify(envelope), vector.expect === null, vector.name);
       assert.equal((keys as any).check(envelope), vector.expect, vector.name);
     });
@@ -102,23 +102,23 @@ test("a rewrite that keeps size and mtime is picked up at the bounded age", () =
 
 // --- post-quantum by the pinned file's policy -------------------------------------------------------------
 
-test("pqExpected: the file holds an ML-DSA-87 key of the record's signer usable at its signed instant", () => {
+test("pqExpected: the pinned file holds an ML-DSA-87 entry, whatever its signer or window and whatever the record", () => {
   const mk = (id: string, algorithm: string, raw: Uint8Array, signer: string, extra: Record<string, unknown> = {}) =>
     ({ key_id: id, algorithm, public_key: Buffer.from(raw).toString("base64"), public_key_fingerprint: sha256(Buffer.from(raw)), status: "active", valid_from: "2026-01-01T00:00:00Z", valid_to: null, signer, ...extra });
-  const keys = KeyRegistry.fromBytes(Buffer.from(JSON.stringify({ entries: [mk("ed_dev", "ed25519", edRaw, "dev"), mk("ml_dev", "mldsa87", ml.publicKey, "dev")] })));
-  const env = (at: string) => ({ key_id: "ed_dev", signed_payload: JSON.stringify({ occurred_at: at }) });
-  assert.equal((keys as any).pqExpected(env("2026-11-09T12:00:00Z")), true);
-  assert.equal((keys as any).pqExpected(env("2025-01-01T00:00:00Z")), false, "before the ML-DSA key existed");
-  const edOnly = KeyRegistry.fromBytes(Buffer.from(JSON.stringify({ entries: [mk("ed_dev", "ed25519", edRaw, "dev")] })));
-  assert.equal((edOnly as any).pqExpected(env("2026-11-09T12:00:00Z")), false);
-  const otherSigner = KeyRegistry.fromBytes(Buffer.from(JSON.stringify({ entries: [mk("ed_dev", "ed25519", edRaw, "dev"), mk("ml_kms", "mldsa87", ml.publicKey, "kms")] })));
-  assert.equal((otherSigner as any).pqExpected(env("2026-11-09T12:00:00Z")), false, "an ML-DSA-87 key of another signer");
+  const keys = KeyRegistry.fromBytes(Buffer.from(JSON.stringify({ entries: [mk("ed_dev", "ed25519", edRaw, "dev"), mk("ml_dev", "mldsa87", ml.publicKey, "dev")] })), { acceptSigners: null });
+  assert.equal(keys.pqExpected(), true);
+  const later = KeyRegistry.fromBytes(Buffer.from(JSON.stringify({ entries: [mk("ed_dev", "ed25519", edRaw, "dev"), mk("ml_dev", "mldsa87", ml.publicKey, "dev", { valid_from: "2030-01-01T00:00:00Z" })] })), { acceptSigners: null });
+  assert.equal(later.pqExpected(), true, "an ML-DSA-87 entry whose window starts later: the file still expects post-quantum");
+  const edOnly = KeyRegistry.fromBytes(Buffer.from(JSON.stringify({ entries: [mk("ed_dev", "ed25519", edRaw, "dev")] })), { acceptSigners: null });
+  assert.equal(edOnly.pqExpected(), false);
+  const otherSigner = KeyRegistry.fromBytes(Buffer.from(JSON.stringify({ entries: [mk("ed_dev", "ed25519", edRaw, "dev"), mk("ml_kms", "mldsa87", ml.publicKey, "kms")] })), { acceptSigners: null });
+  assert.equal(otherSigner.pqExpected(), true, "an ML-DSA-87 key of another signer: the file still expects post-quantum");
 });
 
 test("a record that omits its cosign claim is refused by the default Gate when the file pins an ML-DSA-87 key; allowClassicalOnly lifts it", () => {
   const mk = (id: string, algorithm: string, raw: Uint8Array) =>
     ({ key_id: id, algorithm, public_key: Buffer.from(raw).toString("base64"), public_key_fingerprint: sha256(Buffer.from(raw)), status: "active", valid_from: "2026-01-01T00:00:00Z", valid_to: null, signer: "dev" });
-  const keys = KeyRegistry.fromBytes(Buffer.from(JSON.stringify({ entries: [mk("ed_dev", "ed25519", edRaw), mk("ml_dev", "mldsa87", ml.publicKey)] })));
+  const keys = KeyRegistry.fromBytes(Buffer.from(JSON.stringify({ entries: [mk("ed_dev", "ed25519", edRaw), mk("ml_dev", "mldsa87", ml.publicKey)] })), { acceptSigners: null });
   const envelope = { key_id: "ed_dev", signed_payload: JSON.stringify({ occurred_at: "2026-11-09T12:00:00Z", metadata: {} }), signature: "", receipt_hash: "" };
   const gate = new Gate({} as any, {} as any, { approvalBaseUrl: "http://x", keys });
   assert.throws(() => (gate as any).cosigned({}, envelope, {}), /post-quantum/);
@@ -161,7 +161,7 @@ test("a decision signed by a key retired after the statement was read is refused
     const path = join(dir, "keys.json");
     writeFileSync(path, fake.keyFileBytes());
     const client = new Client({ baseUrl: fake.baseUrl, credential: fake.credential, principal: fake.principal, timeoutMs: 5000 });
-    const keys = KeyRegistry.fromFile(path, { maxAgeSeconds: 300, clock: () => 1000 });
+    const keys = KeyRegistry.fromFile(path, { acceptSigners: null, maxAgeSeconds: 300, clock: () => 1000 });
     const gate = new Gate(client, new Store(join(dir, "store.db"), clock.fn), { approvalBaseUrl: "http://x", keys, clock: clock.fn });
     const args = argumentsObject("refund-agent", "s-1", ACT_TYPE, refundArgs());
     const s0 = await gate.propose(ACT_TYPE, args);
@@ -202,10 +202,11 @@ test("a document nested a hundred thousand deep is a refusal, never a stack over
 test("a signed payload nested too deep is signed_instant_unreadable at the registry, not an exception", () => {
   const vector = doc.vectors.find((v: any) => v.name === "active_open_inside");
   const { file, envelope } = build(vector, "ed25519");
-  const keys = KeyRegistry.fromBytes(file);
+  const keys = KeyRegistry.fromBytes(file, { acceptSigners: null });
   const deep = { ...envelope, signed_payload: "[".repeat(100_000) + "]".repeat(100_000) };
   assert.equal(keys.check(deep), "signed_instant_unreadable");
-  assert.equal(keys.pqExpected(deep), false);
+  assert.equal(keys.check(deep), "signed_instant_unreadable");
+  assert.equal(keys.pqExpected(), false);
 });
 
 // --- an empty accepted-signers set is a configuration error, never "any" ----------------------------------------------
@@ -266,4 +267,69 @@ test("the lab's genuine Ed25519 keys are the committed ones, and every one is pr
   for (const e of entries) {
     assert.equal(keysModule.ed25519KeyAcceptable(Uint8Array.from(Buffer.from(e.public_key, "base64"))), true, e.signer);
   }
+});
+
+// --- ONE DEFAULT ACCEPT SET: the constructors accept kms alone; a pass beyond it is a lab pass -------------------
+
+test("fromBytes, fromFile and the constructor accept the kms signer alone by default; a development key's pass accepted beyond it is a lab pass", () => {
+  const vector = doc.vectors.find((v: any) => v.expect === null && v.accept_signers === null && v.entry.signer === "dev");
+  const { file, envelope } = build(vector, "ed25519");
+  const dir = mkdtempSync(join(tmpdir(), "rts-accept-"));
+  try {
+    const path = join(dir, "keys.json");
+    writeFileSync(path, file);
+    for (const keys of [KeyRegistry.fromBytes(file), KeyRegistry.fromFile(path)]) {
+      assert.deepEqual([...keys.acceptSigners!], ["kms"]);
+      assert.equal(keys.check(envelope), "signer_not_accepted");
+      assert.deepEqual(keys.judge(envelope), { reason: "signer_not_accepted", lab: false });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  assert.deepEqual([...new KeyRegistry(new Map()).acceptSigners!], ["kms"]);
+  for (const acceptSigners of [["dev"], null]) {
+    assert.deepEqual(KeyRegistry.fromBytes(file, { acceptSigners }).judge(envelope), { reason: null, lab: true }, String(acceptSigners));
+  }
+  assert.equal(KeyRegistry.fromBytes(file, { acceptSigners: ["kms"] }).check(envelope), "signer_not_accepted");
+  const kms = Buffer.from(file.toString().replace('"signer":"dev"', '"signer":"kms"'));
+  // the record signs no signer: under a kms entry its pass is still a lab pass (A KMS PASS, below)
+  assert.deepEqual(KeyRegistry.fromBytes(kms).judge(envelope), { reason: null, lab: true });
+  assert.equal(KeyRegistry.fromBytes(kms).isLabKey(envelope.key_id), false);
+  assert.equal(KeyRegistry.fromBytes(kms).isLabKey("no-such-key"), true);
+});
+
+// A KMS PASS: the record's signed metadata.signer is kms and every entry of the key file that holds its public key says
+// signer kms; any other pass is a lab pass, for judge, isLabRecord and the gate's lab flag alike
+test("a pass is a KMS pass only when the signed signer and every entry that holds the key say kms", () => {
+  const vector = doc.vectors.find((v: any) => v.expect === null && v.accept_signers === null && v.entry.signer === "dev");
+  const { file, envelope } = build(vector, "ed25519");
+  const resign = (signer: string | null) => {
+    const signed = JSON.parse(envelope.signed_payload);
+    signed.metadata = signer === null ? { key_id: envelope.key_id } : { key_id: envelope.key_id, signer };
+    const text = JSON.stringify(signed);
+    return { signature: edSign(null, Buffer.from(text), ed.privateKey).toString("base64"), key_id: envelope.key_id, signed_payload: text, receipt_hash: sha256(text) };
+  };
+  const keyFile = (signers: string[]) => {
+    const entry = JSON.parse(file.toString()).entries[0];
+    const entries = signers.map((signer, i) => ({ ...entry, key_id: i === 0 ? entry.key_id : `${entry.key_id}_second_${i}`, signer }));
+    return Buffer.from(JSON.stringify({ schema: "requisition_lab_key_file.v1", entries }));
+  };
+  const gateLab = (keys: KeyRegistry, record: any) => (new Gate({} as any, {} as any, { approvalBaseUrl: "http://x", keys }) as any).lab({}, record, false);
+  const cases: Array<[string, string[], string | null, boolean]> = [
+    ["signed kms, one kms entry", ["kms"], "kms", false],
+    ["signed dev, one kms entry", ["kms"], "dev", true],
+    ["no signed signer, one kms entry", ["kms"], null, true],
+    ["signed kms, the key also under a second id with signer dev", ["kms", "dev"], "kms", true],
+    ["signed kms, the key under two ids, both kms", ["kms", "kms"], "kms", false],
+    ["signed kms, one dev entry", ["dev"], "kms", true],
+  ];
+  for (const [name, signers, signer, lab] of cases) {
+    const keys = KeyRegistry.fromBytes(keyFile(signers), { acceptSigners: null });
+    const record = resign(signer);
+    assert.deepEqual(keys.judge(record), { reason: null, lab }, name);
+    assert.equal(keys.isLabRecord(record), lab, name);
+    assert.equal(gateLab(keys, record), lab, name);
+    assert.equal(keys.isLabKey(record.key_id), signers.some((s) => s !== "kms"), name);
+  }
+  assert.equal(KeyRegistry.fromBytes(keyFile(["kms"])).isLabRecord("not a record"), true);
 });

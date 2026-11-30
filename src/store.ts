@@ -23,7 +23,7 @@ export const STATEMENT_ALREADY_USED = "statement_already_used";
 export const APPROVAL_UNKNOWN = "approval_unknown";
 export const FILING_STALE_SECONDS = 60;
 export const NAMESPACES = ["proposals", "closed", "executes", "ran", "target_results", "positions", "evidence",
-  "statement_approvals", "approvals", "catalog_marks", "catalog_marks_cleared"] as const; // catalog_marks: G2 (requisition-aws store.py); catalog_marks_cleared: the operator's clearings (TS)
+  "statement_approvals", "approvals", "catalog_marks", "catalog_marks_cleared", "releases"] as const; // catalog_marks: G2 (requisition-aws store.py); catalog_marks_cleared: the operator's clearings (TS); releases: the first answers of nonce claims (gate.ts)
 export type Namespace = (typeof NAMESPACES)[number];
 const STATEMENT_TYPE = "requisition.lab.statement.v0";
 
@@ -62,6 +62,10 @@ export class StoreError extends Error {
 }
 
 export type Admission = { code: string | null; known: boolean; evidence: Array<Record<string, any>> };
+/** A release this store holds: the nonce claim (Requisition's `release_id`) whose FIRST answer (`replayed: false`) this
+ * store received, with the decision payload that answer carried (its receipt hash), and the stored execute it came for.
+ * Keyed on the pair (`release_id`, `receipt_hash`). */
+export type HeldRelease = { release_id: string; receipt_hash: string; key: string; held_at: number };
 export type Spend = { statement_id: string; approval_request_id?: string | null; [info: string]: unknown };
 
 export class Store {
@@ -173,49 +177,60 @@ export class Store {
     });
   }
 
-  // --- proposals (dedupe on act_hash) -------------------------------------------------------------
+  // --- proposals (dedupe on the proposal key) ------------------------------------------------------
 
-  openProposal(actHash: string): any {
-    return this.get("proposals", actHash);
+  /** The key a proposal is kept under. With a caller (the proxy: the caller its transport verified), the pair (caller,
+   * act_hash): another caller never finds it, whatever its arguments. Without one (the SDK used by one party on its own
+   * behalf), the act hash alone, as before. A key with a caller (64 hex) can never equal a bare act hash (96 hex), so
+   * a proposal stored without a caller (0.2.0) is matched by no caller. */
+  static proposalKey(caller: string | null | undefined, actHash: string): string {
+    if (caller === null || caller === undefined) return actHash;
+    if (typeof caller !== "string" || caller === "") throw new Error("a caller is a non-empty string");
+    return idempotencyKey("requisition-ts/proposal", caller, actHash);
   }
 
-  reserveProposal(actHash: string, actType: string): [boolean, any] {
+  openProposal(key: string): any {
+    return this.get("proposals", key);
+  }
+
+  reserveProposal(key: string, actType: string, fields: Record<string, unknown> = {}): [boolean, any] {
     const now = this.clock();
-    const reservation: Record<string, unknown> = { state: "filing", act_type: actType, reserved_at: now, token: randomBytes(8).toString("hex") };
+    const reservation: Record<string, unknown> = { ...fields, state: "filing", act_type: actType, reserved_at: now, token: randomBytes(8).toString("hex") };
     return this.transaction(() => {
-      const existing = this.read("proposals", actHash);
+      const existing = this.read("proposals", key);
       const stale = existing !== null && existing.state === "filing" && now - (existing.reserved_at ?? 0) > FILING_STALE_SECONDS;
       if (existing === null || stale) {
         if (stale && existing.token) reservation.token = existing.token;
-        this.write("proposals", actHash, reservation);
+        this.write("proposals", key, reservation);
         return [true, deepCopy(reservation)] as [boolean, any];
       }
       return [false, existing] as [boolean, any];
     });
   }
 
-  recordFiled(actHash: string, reservation: any, requestId: string): any {
-    const record = { state: "filed", act_type: reservation.act_type, request_id: requestId, filed_at: this.clock() };
-    if (!this.compareAndSet("proposals", actHash, reservation, record)) throw new StoreError("the proposal reservation changed while filing");
+  recordFiled(key: string, reservation: any, requestId: string): any {
+    const { state: _s, reserved_at: _r, token: _t, ...fields } = reservation;
+    const record = { ...fields, state: "filed", act_type: reservation.act_type, request_id: requestId, filed_at: this.clock() };
+    if (!this.compareAndSet("proposals", key, reservation, record)) throw new StoreError("the proposal reservation changed while filing");
     return record;
   }
 
-  releaseReservation(actHash: string, reservation: unknown): void {
-    this.compareAndSet("proposals", actHash, reservation, null);
+  releaseReservation(key: string, reservation: unknown): void {
+    this.compareAndSet("proposals", key, reservation, null);
   }
 
-  updateProposal(actHash: string, requestId: string, fields: Record<string, unknown>): void {
+  updateProposal(key: string, requestId: string, fields: Record<string, unknown>): void {
     this.transaction(() => {
-      const record = this.read("proposals", actHash);
-      if (record && record.request_id === requestId) this.write("proposals", actHash, { ...record, ...fields });
+      const record = this.read("proposals", key);
+      if (record && record.request_id === requestId) this.write("proposals", key, { ...record, ...fields });
     });
   }
 
-  closeProposal(actHash: string, requestId: string, reason: string): void {
+  closeProposal(key: string, requestId: string, reason: string): void {
     this.transaction(() => {
-      const record = this.read("proposals", actHash);
+      const record = this.read("proposals", key);
       if (record && record.request_id === requestId) {
-        this.write("proposals", actHash, null);
+        this.write("proposals", key, null);
         this.write("closed", requestId, { ...record, state: "closed", closed_reason: reason, closed_at: this.clock() });
       }
     });
@@ -223,8 +238,9 @@ export class Store {
 
   // --- executes (the exact body, replayed verbatim) -----------------------------------------------
 
-  claimExecute(key: string, requestId: string, body: Buffer, notAfter: string): [boolean, any] {
-    return this.createIfAbsent("executes", key, { request_id: requestId, body_b64: body.toString("base64"), not_after: notAfter,
+  /** `fields`: what the execute is bound to besides its body (the proposal key it closes; the proxy's tool). */
+  claimExecute(key: string, requestId: string, body: Buffer, notAfter: string, fields: Record<string, unknown> = {}): [boolean, any] {
+    return this.createIfAbsent("executes", key, { ...fields, request_id: requestId, body_b64: body.toString("base64"), not_after: notAfter,
       stored_at: this.clock(), response: null });
   }
 
@@ -237,6 +253,53 @@ export class Store {
       const record = this.read("executes", key);
       if (record !== null) this.write("executes", key, { ...record, response });
     });
+  }
+
+  // --- the release (one approval, one effect, across instances) --------------------------------------
+
+  /** The key of a release: the nonce claim AND the decision payload it was released with. */
+  static releaseKey(releaseId: string, receiptHash: string): string {
+    return `${releaseId}:${receiptHash}`;
+  }
+
+  /** Called ONLY for an allow whose answer said `replayed: false`: ONE transaction writes the answer as received into
+   * the execute stored under `key` and, once, the release (`releaseId`, `receiptHash`): this store received the first
+   * answer of that nonce claim carrying that decision payload. Committed before it returns. It is called before the
+   * decision's signature is checked, so the release says only "this store was told `replayed: false` for this
+   * payload": it is keyed on the pair, so a release of another payload for the same `releaseId` is another row that is
+   * never read for this one (gate.ts `release`). A release already held is never overwritten (nor is the answer stored
+   * with it); what is held is returned. No stored execute under `key`: StoreError (fail closed). */
+  recordAnswer(key: string, response: unknown, releaseId: string, receiptHash: string): HeldRelease {
+    const releaseKey = Store.releaseKey(releaseId, receiptHash);
+    return this.transaction((): HeldRelease => {
+      const record = this.read("executes", key);
+      if (record === null) throw new StoreError("no stored execute to hold a release for; refused (fail closed)");
+      const current = this.read("releases", releaseKey);
+      if (current !== null) {
+        const held = Store.releaseIn(current);
+        if (held === null) throw new StoreError("a release held here cannot be read; refused (fail closed)");
+        return held;
+      }
+      const release: HeldRelease = { release_id: releaseId, receipt_hash: receiptHash, key, held_at: this.clock() };
+      this.write("releases", releaseKey, release);
+      this.write("executes", key, { ...record, response });
+      return release;
+    });
+  }
+
+  /** The release this store holds for the nonce claim `releaseId` with the decision payload `receiptHash`; null when it
+   * holds none (it never received that first answer). */
+  heldRelease(releaseId: string, receiptHash: string): HeldRelease | null {
+    const record = this.get("releases", Store.releaseKey(releaseId, receiptHash));
+    if (record === null) return null;
+    const held = Store.releaseIn(record);
+    return held !== null && held.release_id === releaseId && held.receipt_hash === receiptHash ? held : null;
+  }
+
+  private static releaseIn(r: any): HeldRelease | null {
+    if (!isPlainObject(r) || typeof r.release_id !== "string" || r.release_id === "" || typeof r.receipt_hash !== "string"
+        || typeof r.key !== "string" || typeof r.held_at !== "number") return null;
+    return { release_id: r.release_id, receipt_hash: r.receipt_hash, key: r.key, held_at: r.held_at };
   }
 
   // --- F1 ------------------------------------------------------------------------------------------

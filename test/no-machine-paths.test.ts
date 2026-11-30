@@ -81,6 +81,11 @@ const PUBLIC_COMMITS: Record<string, string> = {
   "975de31e": "usnistgov/ACVP-Server, release v1.1.0.43 (test/vectors/mldsa87/PROVENANCE.md)",
   "d17cc89f": "C2SP/wycheproof (test/vectors/mldsa87/PROVENANCE.md)",
   "13247ea5": "Probity agent-evidence-vectors (test/vectors/canonical_v4/PROVENANCE.md)",
+  "3d3c42e5": "actions/checkout v7.0.1, the release commit of that tag, pinned by .github/workflows/release.yml",
+  "cf430e03": "actions/upload-artifact v7.0.2, the release commit of that tag, pinned by .github/workflows/release.yml",
+  "9000827c": "actions/download-artifact v8.0.2, the release commit of that tag, pinned by .github/workflows/release.yml",
+  "949feb24": "actions/setup-node v7.1.0, the release commit of that tag, pinned by .github/workflows/release.yml",
+  "1e69f48a": "actions/attest v4.2.2, the release commit of that tag, pinned by .github/workflows/release.yml",
 };
 const NAMED_NOT_A_COMMIT = /(?:requisition_aws tree: `|"requisition_aws_tree": "|PINNED_TREE = "|[Ss][Hh][Aa]-?256:? )$/;
 const NOT_A_COMMIT_WORDS = new Set(["ed25519"]);

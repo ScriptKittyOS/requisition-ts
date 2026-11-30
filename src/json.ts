@@ -19,7 +19,7 @@ export class NumberLexeme {
 }
 
 export class JsonRefusal extends Error {
-  readonly code: string; // "duplicate_member" | "malformed_json" | "too_deep"
+  readonly code: string; // "duplicate_member" | "malformed_json" | "too_deep" | "integer_out_of_range" | "unpaired_surrogate" | "negative_zero_exponent"
   constructor(code: string, message: string) {
     super(message);
     this.name = "JsonRefusal";
@@ -31,18 +31,35 @@ const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const ESC: Record<string, string> = { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
 
-/** The verifiers' reader (one bound in every language): parseStrict, and no integer outside +-(2^53-1), the
- * range CanonicalPayload v3 allows. parseStrict keeps a larger integer as a NumberLexeme so the MCP proxy can pass it
- * through; a verifier never needs one, and a reader that accepts it where another refuses is a parity hole. */
+/** The verifiers' reader (one rule in every language, for every input file and for the signed bytes): parseStrict, and
+ * - no integer outside +-(2^53-1), the range CanonicalPayload v3 allows (parseStrict keeps a larger integer as a
+ *   NumberLexeme so the MCP proxy can pass it through; a verifier never needs one, and a reader that accepts it where
+ *   another refuses is a parity hole);
+ * - no unpaired surrogate in a string or a member name, written as an escape or as a character of a string input
+ *   (unpaired_surrogate): such a text has no UTF-8 bytes, and a reader that reads it as U+FFFD reads other bytes;
+ * - no negative zero written with an exponent and no fraction, -0e5 (negative_zero_exponent): two runtimes read it to two
+ *   values (-0.0 and 0.0). With a fraction (-0.0, -0.0e5) every reader keeps the sign, and it is read.
+ * The walk is iterative: depth is already bounded by parseStrict, and no input makes it recurse. */
 export function parseBounded(input: string | Buffer | Uint8Array): unknown {
   const parsed = parseStrict(input);
-  const refuseUnsafeInteger = (v: unknown): void => {
-    if (v instanceof NumberLexeme) {
+  const stack: unknown[] = [parsed];
+  while (stack.length > 0) {
+    const v = stack.pop();
+    if (typeof v === "string") {
+      if (!v.isWellFormed()) throw new JsonRefusal("unpaired_surrogate", "a string holds an unpaired surrogate");
+    } else if (v instanceof NumberLexeme) {
       if (!/[.eE]/.test(v.text)) throw new JsonRefusal("integer_out_of_range", `integer ${v.text.slice(0, 24)} is outside +-(2^53-1)`);
-    } else if (Array.isArray(v)) v.forEach(refuseUnsafeInteger);
-    else if (typeof v === "object" && v !== null) Object.values(v).forEach(refuseUnsafeInteger);
-  };
-  refuseUnsafeInteger(parsed);
+      if (/^-0[eE]/.test(v.text)) throw new JsonRefusal("negative_zero_exponent", `a negative zero written with an exponent and no fraction (${v.text.slice(0, 24)})`);
+    } else if (Array.isArray(v)) {
+      for (const item of v) stack.push(item); // never push(...v): an array of a million items would overflow the call
+    }
+    else if (typeof v === "object" && v !== null) {
+      for (const [name, inner] of Object.entries(v)) {
+        if (!name.isWellFormed()) throw new JsonRefusal("unpaired_surrogate", "a member name holds an unpaired surrogate");
+        stack.push(inner);
+      }
+    }
+  }
   return parsed;
 }
 

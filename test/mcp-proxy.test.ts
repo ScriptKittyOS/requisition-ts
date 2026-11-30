@@ -119,7 +119,7 @@ test("a signed deny is refused with the SIGNED decision in _meta, verifiable und
     const r = await h.proxy.handleMessage(call(2, refundArgs()), h.ctx);
     assert.equal(r.body!.result.isError, true);
     const signed = r.body!.result._meta.requisition.decision;
-    assert.equal(KeyRegistry.fromBytes(h.fake.keyFileBytes()).verify(signed), true);
+    assert.equal(KeyRegistry.fromBytes(h.fake.keyFileBytes(), { acceptSigners: null }).verify(signed), true);
     assert.equal(JSON.parse(signed.signed_payload).metadata.code, "authority_freeze");
     assert.equal(createHash("sha256").update(signed.signed_payload).digest("hex"), signed.receipt_hash);
     assert.equal(h.up.executions.length, 0);
@@ -339,7 +339,7 @@ test("an allow whose signed exec_not_after has passed is never forwarded (the re
     const first = await h.proxy.handleMessage(call(1, refundArgs()), h.ctx);
     h.fake.approve(pendingId(first));
     const args = argumentsObject("refund-agent", "s-1", ACT_TYPE, refundArgs());
-    const sanction = await h.gate.awaitDecision(await h.gate.propose(ACT_TYPE, args), args, { deadlineMs: 500, pollMs: 5 });
+    const sanction = await h.gate.awaitDecision(await h.gate.propose(ACT_TYPE, args, { caller: h.proxy.proposalCaller("caller-a"), tool: "payments_refund_send" }), args, { deadlineMs: 500, pollMs: 5 });
     const key = idempotencyKey("requisition-ts/mcp-proxy", "proxy-1", "caller-a", 2, copy.actHash(ACT_TYPE, args));
     assert.equal((await h.gate.execute(sanction, args, key)).allowed, true);
     h.clock.advance(61); // past exec_not_after (now + 60 s), before the body's not_after (now + 120 s)

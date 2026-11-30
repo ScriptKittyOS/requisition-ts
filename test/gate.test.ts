@@ -28,7 +28,7 @@ async function setup(o: FakeOptions = {}, g: { requirePq?: boolean; keys?: boole
   fake = new FakeRequisition({ actTypes: { [ACT_TYPE]: null }, now: clock.now, ...o });
   await fake.start();
   client = new Client({ baseUrl: fake.baseUrl, credential: fake.credential, principal: fake.principal, timeoutMs: 5000 });
-  const keys = g.keys === false ? null : KeyRegistry.fromBytes(fake.keyFileBytes());
+  const keys = g.keys === false ? null : KeyRegistry.fromBytes(fake.keyFileBytes(), { acceptSigners: null });
   gate = new Gate(client, new Store(join(dir, "store.db"), clock.fn), { approvalBaseUrl: "http://127.0.0.1:4000", keys, clock: clock.fn, requirePq: g.requirePq ?? false });
 }
 beforeEach(async () => setup());
@@ -146,7 +146,7 @@ test("a statement for other arguments is RecordInvalid", async () => {
 test("a key file that does not hold the signing key refuses the statement", async () => {
   const s = await gate.propose(ACT_TYPE, args);
   const otherFake = new FakeRequisition();
-  const g2 = new Gate(client, gate.store, { approvalBaseUrl: "http://x", keys: KeyRegistry.fromBytes(otherFake.keyFileBytes()), clock: clock.fn });
+  const g2 = new Gate(client, gate.store, { approvalBaseUrl: "http://x", keys: KeyRegistry.fromBytes(otherFake.keyFileBytes(), { acceptSigners: null }), clock: clock.fn });
   fake.approve(s.requestId);
   await assert.rejects(g2.read(s, args), RecordInvalid);
 });
@@ -178,12 +178,13 @@ test("a stripped or retargeted co-signature is RecordInvalid", async () => {
   await assert.rejects(gate.execute(s, args, "key-2"), RecordInvalid);
 });
 
-test("a lost local store adopts the pending request through the act_hash lookup instead of filing again", async () => {
+test("with adoptOpenRequests, a lost local store adopts the pending request through the act_hash lookup instead of filing again", async () => {
   await fake.stop(); rmSync(dir, { recursive: true, force: true });
   await setup({ newerRoutes: true });
   await client.findByActHash("0".repeat(96)); // learn the feature
   const s = await gate.propose(ACT_TYPE, args);
-  const fresh = new Gate(client, new Store(join(dir, "fresh.db"), clock.fn), { approvalBaseUrl: "http://x", keys: gate.keys, clock: clock.fn });
+  const fresh = new Gate(client, new Store(join(dir, "fresh.db"), clock.fn), { approvalBaseUrl: "http://x", keys: gate.keys, clock: clock.fn,
+    adoptOpenRequests: true, warn: () => {} });
   const again = await fresh.propose(ACT_TYPE, args);
   assert.equal(again.requestId, s.requestId);
   assert.equal(again.filedNow, false);

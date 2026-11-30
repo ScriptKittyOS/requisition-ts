@@ -4,7 +4,8 @@
 // so a read cannot lose the integer bound unseen.
 // parseStrict keeps an integer outside +-(2^53-1) (a NumberLexeme): a caller's MCP message (so intake answers
 // malformed_member for one in the arguments, as Requisition and requisition-aws do), the upstream's answers (passed
-// through), canonicalizeV4 (which names it itself), the execute body this package encoded, and the proxy command's
+// through), canonicalizeV4 (which names it itself), the execute body this package encoded (read by the gate to check
+// the answer, and by the proxy to forward exactly the approved arguments), and the proxy command's
 // configuration and tokens files (bin/requisition-mcp-proxy.ts). parseBounded refuses it:
 // every key, record, response and seed read.
 import { test } from "node:test";
@@ -15,7 +16,8 @@ import { ROOT } from "./support/vectors.ts";
 import { parseBounded, parseStrict, JsonRefusal, NumberLexeme } from "../src/json.ts";
 import { throwsCode } from "./support/assert-code.ts";
 
-const STRICT = { "bin/requisition-mcp-proxy.ts": 3, "src/canonical.ts": 1, "src/gate.ts": 1, "src/mcp/http.ts": 1, "src/mcp/stdio.ts": 1, "src/mcp/upstream.ts": 3 };
+const STRICT = { "bin/requisition-mcp-proxy.ts": 3, "src/canonical.ts": 1, "src/gate.ts": 1, "src/mcp/http.ts": 1, "src/mcp/proxy.ts": 1, "src/mcp/stdio.ts": 1,
+  "src/mcp/upstream.ts": 3 };
 const BOUNDED = { "src/client.ts": 1, "src/gate.ts": 1, "src/keys.ts": 2, "src/registry.ts": 1, "src/store.ts": 1, "src/verify.ts": 1 };
 
 function calls(name: string): Record<string, number> {

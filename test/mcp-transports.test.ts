@@ -201,7 +201,7 @@ test("stdio end to end: the bin proxies a stdio upstream; the approved refund ru
     writeFileSync(join(dir, "seed.json"), JSON.stringify({ schema: "requisition.lab.seed.v1", act_types: [{ registration: { name: ACT_TYPE, act_hash_derivation: "args_sha384", display_schema: SEED_SCHEMA } }] }));
     writeFileSync(join(dir, "config.json"), JSON.stringify({
       requisition: { url: fake.baseUrl, credential_file: join(dir, "credential"), principal: fake.principal, keys_file: join(dir, "keys.json"), accept_signers: ["dev"], require_pq: false, approval_base_url: "http://127.0.0.1:4000" },
-      store: join(dir, "store.db"), seed: join(dir, "seed.json"), tools: { [TOOL]: ACT_TYPE },
+      store: join(dir, "store.db"), allow_single_instance_store: true, seed: join(dir, "seed.json"), tools: { [TOOL]: ACT_TYPE },
       agent: "refund-agent", session: "s-1", proxy_id: "proxy-1", caller_id: "local",
       upstream: { command: process.execPath, args: [join(ROOT, "test", "support", "fake-upstream-stdio.ts")], env: { FAKE_UPSTREAM_LOG: log } },
     }));
@@ -210,7 +210,7 @@ test("stdio end to end: the bin proxies a stdio upstream; the approved refund ru
     const replies: any[] = [];
     const waiting: Array<(v: any) => void> = [];
     out.on("line", (l) => { const v = JSON.parse(l); const w = waiting.shift(); if (w) w(v); else replies.push(v); });
-    const exited = new Promise<number | null>((r) => child.on("exit", (code) => r(code)));
+    const exited = new Promise<number | null>((r) => child.on("close", (code) => r(code))); // "close": every line the command wrote has been read
     const ask = (msg: unknown) => new Promise<any>((resolve, reject) => {
       waiting.push(resolve);
       child.stdin.write(JSON.stringify(msg) + "\n");
@@ -328,7 +328,7 @@ test("a Node without node:sqlite (--no-experimental-sqlite) stops the proxy at s
   const child = spawn(process.execPath, ["--no-experimental-sqlite", join(ROOT, "bin", "requisition-mcp-proxy.ts"), "--config", "/nonexistent.json", "--stdio"], { stdio: ["pipe", "pipe", "pipe"] });
   let err = "";
   child.stderr.on("data", (d: Buffer) => (err += d.toString()));
-  const code = await new Promise<number | null>((r) => child.on("exit", (c) => r(c)));
+  const code = await new Promise<number | null>((r) => child.on("close", (c) => r(c))); // "close": stderr has been read to its end
   assert.equal(code, 78, err);
   assert.match(err, /sqlite/i);
 });

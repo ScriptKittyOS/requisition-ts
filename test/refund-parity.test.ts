@@ -77,7 +77,7 @@ test("on the wire: the TS gate sends Python's propose and execute bytes to the f
   const dir = mkdtempSync(join(tmpdir(), "requisition-ts-parity-"));
   try {
     const cl = new Client({ baseUrl: fake.baseUrl, credential: fake.credential, principal: s.principal });
-    const keys = KeyRegistry.fromBytes(await cl.keys());
+    const keys = KeyRegistry.fromBytes(await cl.keys(), { acceptSigners: null });
     const gate = new Gate(cl, new Store(join(dir, "store.db"), clock.fn), { approvalBaseUrl: "http://127.0.0.1:4000", keys, clock: clock.fn });
     let sanction = await gate.propose(s.act_type, s.arguments_object);
     const proposeCall = fake.calls.find((x) => x.method === "POST" && x.path === "/v1/sanction-requests")!;

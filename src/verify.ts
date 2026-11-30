@@ -20,9 +20,24 @@
 // not at, the deadline, by comparing the signed text; a record that signs no start has only its end compared, and the
 // line says so. `ok` never depends on a time: an expired decision is still a valid record. A result with ok false
 // carries notice null and no lines.
+//
+// WHAT IS DISPLAYED IS WHAT WAS SIGNED (on every key path: Ed25519, ML-DSA-87). A member of the record beside the four
+// envelope fields whose name is a top-level member of the signed bytes is compared with that signed member, as the
+// receipt verifiers compare (sameValue: by type and value; an integer is never a float, true never 1, a float by its exact
+// value and its sign, an object by its members whatever their order). A difference is displayed_field_mismatch. A
+// displayed member the signed bytes do not carry is ignored (a /v1 answer carries such members, e.g. `replayed`), and
+// so is `public_key`. Read the record with parseBounded, so that a float written 1.0 stays a float.
+//
+// CODES. Every failure carries one code, in `codes`, in the order of `failures` (the codes the command-line verifiers end a
+// refusal with, `verdict_code: <code>`): record_malformed (not a four-field envelope), receipt_hash_mismatch,
+// signed_payload_unreadable, signed_metadata_missing, displayed_field_mismatch, the key check's reason (registry_missing_key, key_fingerprint_mismatch,
+// key_public_key_malformed, key_not_prime_order, key_file_malformed, the key rule's reasons, key_file_unreadable,
+// signature_malformed, signature_invalid), cosignature_stripped (cosign.status signed and no co-signature: none, or a value
+// that is not a four-field envelope), cosignature_malformed (a co-signature with no canonical bytes or not an
+// envelope), cosignature_invalid, pq_missing, act_hash_mismatch (the record does not bind the expected act).
 
 import { ACT_HASH_ALG, actHash, displayDigest } from "./canonical.ts";
-import { parseBounded } from "./json.ts";
+import { NumberLexeme, parseBounded } from "./json.ts";
 import type { KeyRegistry, Envelope } from "./keys.ts";
 import { isPlainObject, sha256hex } from "./util.ts";
 
@@ -49,11 +64,16 @@ export type VerifyResult = {
   pqWhy: string | null;
   binding: "ok" | "mismatch" | "not_checked";
   failures: string[];
+  /** One code per failure, in the order of `failures` (CODES, above); empty when ok is true. */
+  codes: string[];
   outcomeNote: string | null;
   /** PASS_NOTICE when ok is true, else null. */
   notice: string | null;
   /** What the signed bytes say about a deadline, and about the time given as `at` (WHAT A PASS SAYS, above); empty when ok is false. */
   timeLines: string[];
+  /** ONE DEFAULT ACCEPT SET (src/keys.ts): true when ok is true and a key that signed what was checked (the record, a
+   *  co-signature that verified) is not a lab KMS key, its signer accepted beyond the default: a LAB PASS, never trust. */
+  lab: boolean;
 };
 
 /** Exactly `YYYY-MM-DDTHH:MM:SSZ` (ASCII digits only) and a real calendar instant: the one form a time is read in. */
@@ -100,6 +120,48 @@ function windowLines(recordKind: unknown, metadata: Record<string, unknown>, at:
   return [...lines, `At ${at} the window was open (from ${start}, until ${end}).`];
 }
 
+type Tag = "null" | "bool" | "str" | "int" | "float" | "list" | "object" | "other";
+
+function tagOf(v: unknown): Tag {
+  if (v === null) return "null";
+  if (typeof v === "boolean") return "bool";
+  if (typeof v === "string") return "str";
+  if (typeof v === "number") return Number.isInteger(v) ? "int" : "float";
+  if (v instanceof NumberLexeme) return /[.eE]/.test(v.text) ? "float" : "int";
+  if (Array.isArray(v)) return "list";
+  return isPlainObject(v) ? "object" : "other";
+}
+
+/** The receipt verifiers' equality (verify_receipt's `tagged`): by type and value. An integer is compared as an integer,
+ *  a float by its exact value and its sign (-0.0 is not 0.0), an object by its members whatever their order; a value of
+ *  no JSON type equals nothing. */
+export function sameValue(a: unknown, b: unknown): boolean {
+  const tag = tagOf(a);
+  if (tag !== tagOf(b)) return false;
+  switch (tag) {
+    case "null": return true;
+    case "bool": case "str": return a === b;
+    case "int": return BigInt(a instanceof NumberLexeme ? a.text : (a as number)) === BigInt(b instanceof NumberLexeme ? b.text : (b as number));
+    case "float": return Object.is(a instanceof NumberLexeme ? Number(a.text) : a, b instanceof NumberLexeme ? Number(b.text) : b);
+    case "list": {
+      const x = a as unknown[], y = b as unknown[];
+      return x.length === y.length && x.every((item, i) => sameValue(item, y[i]));
+    }
+    case "object": {
+      const x = a as Record<string, unknown>, y = b as Record<string, unknown>;
+      const names = Object.keys(x);
+      return names.length === Object.keys(y).length && names.every((name) => own(y, name) && sameValue(x[name], y[name]));
+    }
+    default: return false;
+  }
+}
+
+/** WHAT IS DISPLAYED IS WHAT WAS SIGNED (the header): the names of the displayed members that contradict the signed bytes. */
+export function displayedMismatches(record: Record<string, unknown>, signed: Record<string, unknown>): string[] {
+  return Object.keys(record).filter((name) => !(ENVELOPE_FIELDS as readonly string[]).includes(name) && name !== "public_key" && own(signed, name)
+    && !sameValue(record[name], signed[name]));
+}
+
 const isEnvelope = (v: unknown): v is Envelope => isPlainObject(v) && ENVELOPE_FIELDS.every((k) => typeof v[k] === "string");
 
 export function verifyRecord(input: { record: Envelope; cosignature?: Envelope | null }, o: { keys: KeyRegistry; requirePq?: boolean; allowClassicalOnly?: boolean; expect?: Expect; at?: string }): VerifyResult {
@@ -107,88 +169,121 @@ export function verifyRecord(input: { record: Envelope; cosignature?: Envelope |
   if (Object.keys(o).some((name) => !VERIFY_OPTIONS.has(name))) throw new Error("an option given to verifyRecord is not one it takes (keys, requirePq, allowClassicalOnly, expect, at)");
   // the time is judged as an argument, before anything is checked; it changes no verdict
   if (o.at !== undefined && !windowInstant(o.at)) throw new Error("at must be one instant of the form YYYY-MM-DDTHH:MM:SSZ");
-  const res: VerifyResult = { ok: false, kind: null, signature: "invalid", pq: "absent", pqWhy: null, binding: "not_checked", failures: [], outcomeNote: null, notice: null, timeLines: [] };
+  // the expected act is an argument too: derived here, before any record is read, so an act that cannot be derived (an
+  // empty act type, arguments that are not an object: CanonicalRefusal) is never answered as a judged record
+  const expected = o.expect === undefined ? null
+    : { actHash: actHash(o.expect.actType, o.expect.args, ACT_HASH_ALG), displayDigest: displayDigest(o.expect.args) };
+  const res: VerifyResult = { ok: false, kind: null, signature: "invalid", pq: "absent", pqWhy: null, binding: "not_checked", failures: [], codes: [], outcomeNote: null, notice: null, timeLines: [], lab: false };
+  const fail = (code: string, text: string): void => {
+    res.failures.push(text);
+    res.codes.push(code);
+  };
   const record = input.record;
   if (!isEnvelope(record)) {
-    res.failures.push("record is not a four-field envelope");
+    fail("record_malformed", "record is not a four-field envelope");
     return res;
   }
-  if (sha256hex(Buffer.from(record.signed_payload, "utf8")) !== record.receipt_hash) res.failures.push("receipt_hash is not the SHA-256 of signed_payload");
+  // the signed bytes are read by the reading rule (parseBounded) on every key path; a text that holds an unpaired
+  // surrogate has no UTF-8 bytes, so it is neither hashed nor verified (Buffer.from would read it as U+FFFD)
   let signed: any = null;
-  try {
-    signed = parseBounded(record.signed_payload);
-  } catch (error: any) {
-    res.failures.push(`signed_payload is not strict JSON: ${error?.code ?? error}`);
+  if (!record.signed_payload.isWellFormed()) fail("signed_payload_unreadable", "signed_payload holds an unpaired surrogate: it has no UTF-8 bytes");
+  else {
+    if (sha256hex(Buffer.from(record.signed_payload, "utf8")) !== record.receipt_hash) fail("receipt_hash_mismatch", "receipt_hash is not the SHA-256 of signed_payload");
+    try {
+      signed = parseBounded(record.signed_payload);
+    } catch (error: any) {
+      fail("signed_payload_unreadable", `signed_payload is not strict JSON: ${error?.code ?? error}`);
+    }
   }
   if (signed !== null && (!isPlainObject(signed) || !isPlainObject(signed.metadata))) {
-    res.failures.push("signed_payload carries no metadata");
+    fail("signed_metadata_missing", "signed_payload carries no metadata");
     signed = null;
+  }
+  if (signed !== null) {
+    for (const name of displayedMismatches(record, signed)) fail("displayed_field_mismatch", `the record displays ${name} other than its signed bytes say`);
   }
   const md = signed?.metadata ?? {};
   res.kind = signed && typeof signed.receipt_type === "string" ? signed.receipt_type : null;
   if (res.kind === "requisition.lab.outcome.v0") res.outcomeNote = OUTCOME_NOTE;
 
-  const alg = o.keys.algorithm(record.key_id);
-  if (alg === null) res.signature = "unknown_key";
-  else {
-    const reason = o.keys.check(record);
-    res.signature = reason === null ? "ok" : "invalid";
-    if (reason !== null) res.failures.push(`signature invalid under the key rule: ${reason}`);
-  }
-  if (res.signature === "unknown_key") res.failures.push(`signature ${res.signature}`);
-  const primaryPq = alg === "mldsa87" && res.signature === "ok";
+  // the key check: the key file's entry (its form, THE KEY RULE), then the signature; its reason is the code
+  const reason = o.keys.check(record);
+  if (reason === "registry_missing_key") {
+    res.signature = "unknown_key";
+    fail(reason, `signature ${reason}`);
+  } else if (reason !== null) {
+    res.signature = "invalid";
+    fail(reason, `signature invalid under the key rule: ${reason}`);
+  } else res.signature = "ok";
+  const primaryPq = o.keys.algorithm(record.key_id) === "mldsa87" && res.signature === "ok";
 
-  // the co-signature rules (gate._cosigned)
+  // the co-signature rules (gate._cosigned); `met`: an ML-DSA-87 signature over these bytes was checked here
   const cos = input.cosignature ?? null;
+  let met = primaryPq;
   const cosign = isPlainObject(md.cosign) ? md.cosign : null;
   const status: string | null = cosign && typeof cosign.status === "string" ? cosign.status : null;
-  if (cos === null) {
-    if (status === "signed") {
-      res.pqWhy = "stripped";
-      res.failures.push("the record says it is co-signed (cosign.status signed) but no co-signature came: stripped");
-    } else if (primaryPq) {
+  // a co-signature that is not a four-field envelope of text members (null, empty, another type) is none: the record that
+  // says it is co-signed and carries such a value was stripped, as one that carries no member
+  if (status === "signed" && !isEnvelope(cos)) {
+    res.pqWhy = "stripped";
+    fail("cosignature_stripped", "the record says it is co-signed (cosign.status signed) but no co-signature came: stripped");
+  } else if (cos === null) {
+    if (primaryPq) {
       res.pq = "checked";
     } else {
       res.pqWhy = status ?? "none";
-      // the pinned key file decides too (an ML-DSA-87 key of the record's signer), unless allowClassicalOnly
-      if (o.requirePq) res.failures.push(`post-quantum required: ${res.pqWhy}`);
-      else if (!o.allowClassicalOnly && o.keys.pqExpected(record)) res.failures.push(`post-quantum required by the pinned key file: ${res.pqWhy}`);
     }
   } else if (!isEnvelope(cos)) {
     res.pq = "invalid";
-    res.failures.push("the co-signature is not a four-field envelope");
+    fail("cosignature_malformed", "the co-signature is not a four-field envelope");
   } else if (cos.signed_payload !== record.signed_payload || cos.receipt_hash !== record.receipt_hash) {
     res.pq = "invalid";
-    res.failures.push("the co-signature does not cover the record's own bytes");
+    fail("cosignature_invalid", "the co-signature does not cover the record's own bytes");
   } else if (status !== "signed" || cos.key_id !== cosign?.key_id) {
     res.pq = "invalid";
-    res.failures.push("the co-signature's key_id is not the signed cosign.key_id, or cosign.status is not signed");
-  } else if (o.keys.algorithm(cos.key_id) !== "mldsa87" || !o.keys.verify(cos)) {
-    res.pq = "invalid";
-    res.failures.push("the ML-DSA-87 co-signature does not verify under the pinned key file");
+    fail("cosignature_invalid", "the co-signature's key_id is not the signed cosign.key_id, or cosign.status is not signed");
   } else {
-    res.pq = "checked";
+    // the co-signature's own key check; a key of the file that is not ML-DSA-87 verifies no co-signature
+    const why = o.keys.check(cos, { cosignature: true }) ?? (o.keys.algorithm(cos.key_id) === "mldsa87" ? null : "not an ML-DSA-87 key");
+    if (why === null) {
+      res.pq = "checked";
+      met = true;
+    } else {
+      res.pq = "invalid";
+      fail(why === "signature_malformed" ? "cosignature_malformed" : "cosignature_invalid", `the ML-DSA-87 co-signature does not verify under the pinned key file (${why})`);
+    }
   }
 
-  if (o.expect && signed) {
+  // THE POST-QUANTUM EXPECTATION: requirePq, or the pinned key file holds an ML-DSA-87 entry and allowClassicalOnly is not
+  // given (src/keys.ts); requirePq wins. Nothing of the record enters it. Unmet: pq_missing, after any co-signature failure.
+  if (!met && (o.requirePq || (!o.allowClassicalOnly && o.keys.pqExpected()))) {
+    const why = res.pqWhy ?? (res.pq === "invalid" ? "the co-signature did not verify" : "none");
+    fail("pq_missing", o.requirePq ? `post-quantum required: ${why}`
+      : `post-quantum required by the pinned key file (it holds an ML-DSA-87 key; allowClassicalOnly lifts it): ${why}`);
+  }
+
+  if (o.expect && expected && signed) {
     const wrong: string[] = [];
     // The act hash is recomputed under v3, the one label this file derives under; any other signed label (the v4
     // string included: withdrawn before release) is a mismatch on act_hash_alg, never a pass.
     const alg = ACT_HASH_ALG;
-    const want: Record<string, unknown> = { act_type: o.expect.actType, act_hash: actHash(o.expect.actType, o.expect.args, alg), act_hash_alg: alg };
+    const want: Record<string, unknown> = { act_type: o.expect.actType, act_hash: expected.actHash, act_hash_alg: alg };
     if (o.expect.principal !== undefined) want.principal = o.expect.principal;
-    if (res.kind === "requisition.lab.statement.v0") want.display_digest = displayDigest(o.expect.args);
-    if (res.kind === "requisition.lab.decision.v0") want.display_projection_digest = displayDigest(o.expect.args);
+    if (res.kind === "requisition.lab.statement.v0") want.display_digest = expected.displayDigest;
+    if (res.kind === "requisition.lab.decision.v0") want.display_projection_digest = expected.displayDigest;
     for (const [k, v] of Object.entries(want)) if (md[k] !== v && !(k === "act_hash_alg" && !Object.prototype.hasOwnProperty.call(md, k))) wrong.push(k);
     // F2: no act_hash_alg member is not a label that differs. Every producer of a record that binds an act writes one, and
     // the list of kinds exempt from it is EMPTY here (a CEASE binds no act hash and fails act_hash above)
     const absent = !Object.prototype.hasOwnProperty.call(md, "act_hash_alg");
     res.binding = wrong.length || absent ? "mismatch" : "ok";
-    if (wrong.length) res.failures.push(`the record does not bind the expected act: ${wrong.join(", ")}`);
-    if (absent) res.failures.push("act_hash_alg: absent (the signed record carries no act_hash_alg member)");
+    if (wrong.length) fail("act_hash_mismatch", `the record does not bind the expected act: ${wrong.join(", ")}`);
+    if (absent) fail("act_hash_mismatch", "act_hash_alg: absent (the signed record carries no act_hash_alg member)");
   }
   res.ok = res.failures.length === 0;
   if (res.ok) {
+    // ONE DEFAULT ACCEPT SET: a lab pass unless A KMS PASS: the record's signed signer is kms and every key file entry that
+    // holds a key that signed (the record's, or a co-signature's that verified) says signer kms
+    res.lab = o.keys.isLabRecord(record) || (res.pq === "checked" && !primaryPq && isEnvelope(cos) && o.keys.isLabKey(cos.key_id));
     res.notice = PASS_NOTICE;
     res.timeLines = windowLines(res.kind, md, o.at ?? null);
   }

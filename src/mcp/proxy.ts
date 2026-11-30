@@ -4,14 +4,17 @@
 // of a registered tool, proposes, answers "awaiting approval" while pending, refuses with the SIGNED
 // refusal, and forwards upstream only on a checked allow, after the single-use claim (F1 admit) is
 // committed. From the moment a call is forwarded the proxy never says the tool did not run.
+// An allow is forwarded only when it is RELEASED (gate.ts): Requisition's answer said `replayed: false`, or this
+// proxy's own store already held the release. An exact retry answered to another instance (its own store) is refused.
 // Spec: MCP 2026-07-28 (changelog, basic/transports/streamable-http and stdio, fetched 2026-11-10).
 
 import { CanonicalRefusal, IntakeRefusal, actHash, checkArguments, encode } from "../canonical.ts";
 import { RequisitionError, RequisitionUnavailable } from "../client.ts";
-import { FenceRefused, StaleExecute, argumentsObject, type Decision, type Gate } from "../gate.ts";
+import { AllowExpired, FenceRefused, ReleaseRefused, StaleExecute, argumentsObject, type Decision, type Gate } from "../gate.ts";
 import { parseInstant } from "../client.ts";
 import type { ToolRegistry } from "../registry.ts";
-import { StoreError, idempotencyKey } from "../store.ts";
+import { Store, StoreError, idempotencyKey } from "../store.ts";
+import { parseStrict } from "../json.ts";
 import { isPlainObject } from "../util.ts";
 import { encodeHeaderValue } from "./headers.ts";
 import { CatalogRefusal, toolDigest } from "../catalog.ts";
@@ -31,6 +34,49 @@ const PASS = new Set(["server/discover", "initialize", "ping"]);
 const TOOL_CACHE_MAX_MS = 60_000;
 const PROXY_META = { [META_VERSION]: "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "requisition-ts-mcp-proxy", version: "0.0.0" },
   "io.modelcontextprotocol/clientCapabilities": {} };
+/** The one member of a caller's `_meta` forwarded with an approved call: it names the caller's progress
+ * notifications and carries nothing to the tool. Every other `_meta` key, and every member of `params` but `name` and
+ * `arguments`, is dropped; the protocol members are the proxy's own (PROXY_META), as on its tools/list. */
+export const FORWARDED_META = ["progressToken"] as const;
+/** The longest progressToken forwarded, in UTF-8 bytes; a longer one is dropped. */
+export const MAX_PROGRESS_TOKEN_BYTES = 256;
+
+/** The `_meta` of a forwarded tools/call: the proxy's own protocol members when the caller spoke 2026-07-28, and the
+ * caller's progressToken when it is a string or a safe integer. Nothing else the caller sent. */
+/** The longest tools/list cursor passed upstream, in UTF-8 bytes. */
+export const MAX_CURSOR_BYTES = 1024;
+
+/** A request the proxy passes on outside tools/call (initialize, ping, server/discover, tools/list), built by the proxy:
+ * every caller shares one upstream, so no caller's text reaches it. initialize: the proxy's own clientInfo and
+ * capabilities, and a protocol version from the proxy's own list (the one asked for when it is on that list, else the
+ * newest). tools/list: a cursor that is a string of at most MAX_CURSOR_BYTES, and the proxy's own protocol members.
+ * ping: no params. server/discover: the proxy's own protocol members. */
+export function builtRequest(msg: Json, modern: boolean): Json {
+  const params: Json = isPlainObject(msg.params) ? msg.params : {};
+  const out: Json = { jsonrpc: "2.0", id: msg.id, method: msg.method };
+  if (msg.method === "initialize") {
+    const asked = params.protocolVersion;
+    out.params = { protocolVersion: (LEGACY as readonly string[]).includes(asked) ? asked : LEGACY[0], capabilities: {},
+      clientInfo: { ...PROXY_META["io.modelcontextprotocol/clientInfo"] } };
+  } else if (msg.method === "tools/list") {
+    const p: Json = modern ? { _meta: { ...PROXY_META } } : {};
+    if (typeof params.cursor === "string" && Buffer.byteLength(params.cursor, "utf8") <= MAX_CURSOR_BYTES) p.cursor = params.cursor;
+    if (Object.keys(p).length) out.params = p;
+  } else if (msg.method === "server/discover") {
+    out.params = { _meta: { ...PROXY_META } };
+  }
+  return out;
+}
+
+export function forwardedMeta(callerMeta: unknown): Json | null {
+  const m = isPlainObject(callerMeta) ? callerMeta : {};
+  const own = (k: string) => Object.prototype.hasOwnProperty.call(m, k);
+  const out: Json = own(META_VERSION) ? { ...PROXY_META } : {};
+  const token = own("progressToken") ? m.progressToken : undefined;
+  if ((typeof token === "string" && Buffer.byteLength(token, "utf8") <= MAX_PROGRESS_TOKEN_BYTES)
+      || (typeof token === "number" && Number.isSafeInteger(token))) out.progressToken = token;
+  return Object.keys(out).length ? out : null;
+}
 
 export type Json = Record<string, any>;
 
@@ -40,8 +86,10 @@ export interface Upstream {
   close(): Promise<void>;
 }
 
+/** Who is calling. The proposals of the proxy are kept per caller: an approval asked for by one caller is never spent
+ * by another, whatever arguments it sends (gate.ts propose, `caller`). */
 export type CallContext = {
-  callerId: string; // stdio: configured; HTTP: from the bearer token map (never client-chosen text)
+  callerId: string; // stdio: configured (caller_id); HTTP: the bearer token's entry in the tokens file (never client-chosen text)
   transport: "stdio" | "http";
   headers?: Record<string, string>; // lower-cased, HTTP only
 };
@@ -124,6 +172,7 @@ export class McpProxy {
   constructor(o: ProxyOptions) {
     if (!o.gate || !o.registry || !o.upstream || !o.proxyId || !o.agentName || !o.session) throw new Error("McpProxy needs gate, registry, upstream, proxyId, agentName and session");
     if (o.gate.keys === null) throw new Error("a pinned key file is required: an allow whose signature was not checked here is never forwarded");
+    if (o.gate.adoptOpenRequests) throw new Error("a Gate that adopts open requests (adoptOpenRequests) is refused: it would let a request one caller filed be found for another");
     this.o = o;
     this.hide = o.hideUnregistered ?? true;
     this.timeoutMs = o.upstreamTimeoutMs ?? 30_000;
@@ -131,6 +180,12 @@ export class McpProxy {
 
   private event(kind: string, detail: Json) {
     try { this.o.onEvent?.(kind, detail); } catch { /* an observer never changes the answer */ }
+  }
+
+  /** The caller a proposal of this proxy is kept under (gate.ts propose, `caller`): this proxy id and the caller its
+   * transport verified. */
+  proposalCaller(callerId: string): string {
+    return idempotencyKey("requisition-ts/mcp-proxy-caller", this.o.proxyId, callerId);
   }
 
   private upstreamId(): string {
@@ -209,7 +264,10 @@ export class McpProxy {
 
   /** Every listing the proxy sees: each registered v2 tool whose definition does not hash to its pin is marked;
    * returns the withheld names and codes. */
-  private checkListing(tools: unknown[]): Array<{ name: string; code: string }> {
+  /** `mark` false: a page fetched with a caller's cursor is judged (its drifted tools are withheld from that caller)
+   * but never marks: it is not the proxy's listing, and a mark refuses the tool for every caller until the operator
+   * clears it. Marks come only from the proxy's own full (cursorless) listing and from the check at a call. */
+  private checkListing(tools: unknown[], mark = true): Array<{ name: string; code: string }> {
     const withheld: Array<{ name: string; code: string }> = [];
     for (const def of tools) {
       if (!isPlainObject(def)) continue;
@@ -217,7 +275,7 @@ export class McpProxy {
       if (binding === null || binding.pinnedDigests.length === 0) continue;
       const code = binding.pin === null ? "catalog_pin_absent" : McpProxy.driftOf(def, binding.pin);
       if (code === null) continue;
-      if (code !== "catalog_pin_absent") this.mark(binding.toolName, binding.pin, code);
+      if (mark && code !== "catalog_pin_absent") this.mark(binding.toolName, binding.pin, code);
       withheld.push({ name: binding.toolName, code });
     }
     return withheld;
@@ -262,7 +320,7 @@ export class McpProxy {
       }
       // server/discover passes in both eras; initialize and ping exist only before 2026-07-28 (changelog 2, 5)
       if (PASS.has(method) && !(modern && method !== "server/discover")) {
-        const reply = await this.forward(msg);
+        const reply = await this.forward(builtRequest(msg, modern));
         return { status: 200, body: reply ?? rpcError(id, INVALID_REQUEST, "the upstream answered nothing") };
       }
       return this.notFound(id, method, modern);
@@ -281,28 +339,35 @@ export class McpProxy {
       const flight = this.inflight.get(JSON.stringify([ctx.callerId, params.requestId ?? null]));
       if (flight) {
         flight.cancelled = true;
-        try {
-          await this.o.upstream.request({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: flight.upstreamId, reason: params.reason } });
+        try { // built by the proxy: the upstream id of the call, and no text from the client
+          await this.o.upstream.request({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: flight.upstreamId, reason: "cancelled by the client" } });
         } catch { /* best effort: the claim stays, the outcome is unknown either way */ }
       }
       return { status: 202, body: null };
     }
-    if (method.startsWith("notifications/")) {
-      try { await this.o.upstream.request({ jsonrpc: "2.0", method, params }); } catch { /* notifications are best effort */ }
+    // Of the client's other notifications only notifications/initialized (the legacy lifecycle after initialize) is
+    // passed on, built by the proxy without the client's params; every other one (progress, roots, a vendor's) is
+    // dropped: nothing the client adds reaches the upstream outside an approved call.
+    if (method === "notifications/initialized") {
+      try { await this.o.upstream.request({ jsonrpc: "2.0", method }); } catch { /* notifications are best effort */ }
     }
     return { status: 202, body: null };
   }
 
   private async toolsList(msg: Json, modern: boolean): Promise<ProxyReply> {
-    const reply = await this.forward(msg);
+    const sent = builtRequest(msg, modern);
+    const reply = await this.forward(sent);
     if (!reply) return { status: 200, body: rpcError(msg.id, -32000, "the upstream answered nothing") };
     if (!isPlainObject(reply.result)) return { status: 200, body: reply };
     if (!Array.isArray(reply.result.tools) || !reply.result.tools.every((t: unknown) => isPlainObject(t))) {
       this.tools = null;
       return { status: 200, body: rpcError(msg.id, FAIL_CLOSED, "Requisition: the tools/list result cannot be read; refused (fail closed)", { code: "catalog_unreadable" }) };
     }
-    this.cache(reply.result);
-    const withheld = this.checkListing(reply.result.tools);
+    // a page asked for with a cursor is not the whole listing: it never replaces the definitions the proxy holds, and
+    // never marks a tool (cache() judges and marks the full listing)
+    const full = !isPlainObject(sent.params) || !("cursor" in sent.params);
+    if (full) this.cache(reply.result);
+    const withheld = this.checkListing(reply.result.tools, false);
     const out = new Set(withheld.map((w) => w.name));
     const tools = reply.result.tools.filter((t: Json) => typeof t.name === "string" && !out.has(t.name)
       && this.marked(t.name, this.o.registry.get(t.name)?.pin ?? null) === null
@@ -332,6 +397,7 @@ export class McpProxy {
     if (rpcId === null || typeof rpcId === "boolean" || (typeof rpcId !== "string" && !(typeof rpcId === "number" && Number.isSafeInteger(rpcId)))) {
       return { error: { code: INVALID_REQUEST, message: "tools/call needs a string or integer id" } };
     }
+    if (typeof ctx?.callerId !== "string" || ctx.callerId === "") return { result: McpProxy.error("the caller is not identified; denied, nothing was forwarded") };
     const binding = this.o.registry.get(name);
     if (binding === null) return { result: McpProxy.error(`tool ${JSON.stringify(name)} is not registered with Requisition; denied, nothing was forwarded`) };
     try {
@@ -374,8 +440,13 @@ export class McpProxy {
       if (done !== null) return this.answerDone(key, done, meta);
       decision = await gate.replayStored(key, args);
       if (decision === null) {
-        const sanction = await gate.propose(binding.actType, args, { schema: binding.schema });
+        // the proposal is this caller's (on this proxy id): another caller never finds it, nor it another caller's
+        const sanction = await gate.propose(binding.actType, args, { schema: binding.schema, caller: this.proposalCaller(ctx.callerId), tool: name });
         meta.request_id = sanction.requestId;
+        if (sanction.tool !== name) { // the request was asked for through another tool (a store kept across a configuration change)
+          return McpProxy.error(`the request for this act was asked for through tool ${JSON.stringify(sanction.tool)}, not ${JSON.stringify(name)}; `
+            + "refused, the tool did not run and nothing was executed", { ...meta, code: "tool_mismatch" });
+        }
         this.event(sanction.status, { request_id: sanction.requestId, act_hash: ah });
         if (sanction.status === "pending") {
           return McpProxy.error(`awaiting approval ${sanction.requestId} (${sanction.approvalUrl}); the tool did not run. Call again once it is approved.`,
@@ -393,6 +464,10 @@ export class McpProxy {
       if (error instanceof RequisitionUnavailable) return McpProxy.error("Requisition unavailable; the tool did not run (fail closed)", meta);
       if (error instanceof StoreError) return McpProxy.error("the relying party's store is unavailable; the tool did not run (fail closed)", meta);
       if (error instanceof FenceRefused) return McpProxy.error(`${error.message}; the tool did not run`, { ...meta, code: error.code });
+      if (error instanceof ReleaseRefused) {
+        this.event("release_refused", { act_hash: meta.act_hash, code: error.code });
+        return McpProxy.error(`${error.message}; the tool did not run`, { ...meta, code: error.code });
+      }
       if (error instanceof RequisitionError) return McpProxy.error(`Requisition refused the check (${(error as any).code ?? error.name}); the tool did not run (fail closed)`, meta);
       throw error;
     }
@@ -426,8 +501,29 @@ export class McpProxy {
         { ...meta, decision: decision.decision, ...(decision.response.cosignature ? { cosignature: decision.response.cosignature } : {}) });
     }
     if (!decision.signatureChecked) return McpProxy.error("the allow's signature was not checked here; the tool did not run", meta);
+    if (decision.released !== true) return McpProxy.error("the allow is not released to this proxy (not the first answer of its nonce claim, and no release held here); the tool did not run", { ...meta, code: "release_unreadable" });
     if (!gate.runnable(decision)) return McpProxy.error(`the allow's exec_not_after (${decision.execNotAfter}) has passed; the tool did not run`, meta);
     let headers: Record<string, string> = {};
+    // the tool forwarded is the one this execute was made for (as the proposal stored it); an execute stored for
+    // another tool, or stored without one (by 0.2.0, or through the SDK), is never forwarded here
+    const approvedTool = (() => { try { return store.get("executes", key)?.tool; } catch { return undefined; } })();
+    if (approvedTool !== name) {
+      return McpProxy.error(`the allow was given for a call of tool ${JSON.stringify(approvedTool ?? null)}, not ${JSON.stringify(name)}; the tool did not run`,
+        { ...meta, code: "tool_mismatch" });
+    }
+    // the arguments forwarded are the approved bytes: the stored execute body's display_projection.args
+    let forwardedArgs: Json;
+    try {
+      const body = parseStrict(Store.bodyOf(store.get("executes", key))) as Json;
+      const approved = isPlainObject(body?.display_projection) ? body.display_projection.args : undefined;
+      if (!isPlainObject(approved) || !encode(approved).equals(encode(toolArgs))) {
+        return McpProxy.error("the call's arguments are not the approved ones; the tool did not run", { ...meta, code: "arguments_mismatch" });
+      }
+      forwardedArgs = JSON.parse(encode(approved).toString("utf8"));
+    } catch (error) {
+      if (error instanceof StoreError) return McpProxy.error("the relying party's store is unavailable; the tool did not run (fail closed)", meta);
+      return McpProxy.error("the approved arguments cannot be read back; the tool did not run (fail closed)", meta);
+    }
     try {
       // G2 recompute-now: the definition as the upstream lists it NOW, just before the claim and the forward
       const binding = this.o.registry.get(name);
@@ -441,10 +537,13 @@ export class McpProxy {
         const text = headerText(valueAt(toolArgs, p.path));
         if (text !== null) headers[`mcp-param-${p.header.toLowerCase()}`] = encodeHeaderValue(text);
       }
+      // the listings above can take up to the upstream timeout each; the signed exec_not_after is checked
+      // again here, after every slow step and immediately before the claim (nothing slow comes between it and the forward)
+      if (!gate.runnable(decision)) return McpProxy.error(`the allow's exec_not_after (${decision.execNotAfter}) has passed; the tool did not run`, meta);
       gate.claim(decision, null, { tool: name, key, form: "mcp-proxy" });
       store.createIfAbsent("target_results", key, { state: "forwarding", statement_id: decision.statementId });
     } catch (error: any) {
-      if (error instanceof FenceRefused) return McpProxy.error(`${error.message}; the tool did not run`, { ...meta, code: error.code });
+      if (error instanceof FenceRefused || error instanceof ReleaseRefused || error instanceof AllowExpired) return McpProxy.error(`${error.message}; the tool did not run`, { ...meta, code: error.code });
       if (error instanceof StoreError) return McpProxy.error("the relying party's store is unavailable; the tool did not run (fail closed)", meta);
       throw error;
     }
@@ -453,9 +552,9 @@ export class McpProxy {
     const upstreamId = this.upstreamId();
     const flight = { upstreamId, cancelled: false };
     this.inflight.set(flightKey, flight);
-    const forwardedArgs = JSON.parse(encode(toolArgs).toString("utf8"));
+    const outMeta = forwardedMeta(params._meta);
     const upstreamMsg = { jsonrpc: "2.0", id: upstreamId, method: "tools/call",
-      params: { name, arguments: forwardedArgs, ...(isPlainObject(params._meta) ? { _meta: params._meta } : {}) } };
+      params: { name: approvedTool, arguments: forwardedArgs, ...(outMeta ? { _meta: outMeta } : {}) } };
     let reply: Json | null = null;
     let failure: string | null = null;
     let timer: NodeJS.Timeout | undefined;

@@ -27,7 +27,7 @@ async function setup() {
   await fake.start();
   cleanups.push(async () => { await fake.stop(); rmSync(dir, { recursive: true, force: true }); });
   const client = new Client({ baseUrl: fake.baseUrl, credential: fake.credential, principal: fake.principal });
-  const gate = new Gate(client, new Store(join(dir, "s.db"), clock.fn), { approvalBaseUrl: "http://x", keys: KeyRegistry.fromBytes(fake.keyFileBytes()), clock: clock.fn });
+  const gate = new Gate(client, new Store(join(dir, "s.db"), clock.fn), { approvalBaseUrl: "http://x", keys: KeyRegistry.fromBytes(fake.keyFileBytes(), { acceptSigners: null }), clock: clock.fn });
   return { fake, gate };
 }
 

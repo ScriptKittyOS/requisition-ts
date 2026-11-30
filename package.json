@@ -1,6 +1,6 @@
 {
   "name": "requisition-ts",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "TypeScript SDK and MCP proxy for Requisition's lab /v1 API (byte-compatible with requisition-aws).",
   "license": "Apache-2.0",
   "author": {
@@ -28,13 +28,14 @@
     "dist/src/",
     "dist/bin/",
     "NOTICE",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=22.18.0"
   },
   "scripts": {
-    "test": "node --test --test-timeout=30000 --test-reporter=spec 'test/**/*.test.ts'",
+    "test": "node --test --test-timeout=30000 --test-reporter=spec 'test/**/*.test.ts' && node --test --test-timeout=120000 --test-reporter=spec 'test/**/*.slow-test.ts'",
     "typecheck": "tsc -p tsconfig.json",
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
     "prepack": "npm run build"

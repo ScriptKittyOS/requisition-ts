@@ -86,6 +86,14 @@ export function plaintextAllowed(host: string, allowPrivate: boolean): boolean {
   return false;
 }
 
+/** The most bytes of one answer the client reads, on every route (the error bodies and the key file included) and
+ * over the unix socket alike. The largest legitimate answers measured against this tree's test server: 9,708 bytes (an
+ * execute answer with an ML-DSA-87 co-signature), 8,004 bytes (ML-DSA-87 signed records), 4,106 bytes (the key file
+ * with an ML-DSA-87 key); the Python adapter measured 15,711 bytes at most. 1 MiB is more than sixty times the
+ * largest of these, and over a hundred times the largest here. An answer past it is
+ * refused unread (RequisitionUnavailable: fail closed); nothing of it is parsed or stored. */
+export const MAX_ANSWER_BYTES = 1024 * 1024;
+
 export type ClientOptions = {
   baseUrl: string;
   credential: string;
@@ -154,11 +162,26 @@ export class Client {
     };
     const send = this.#url.protocol === "https:" && !this.#unixSocket ? httpsRequest : httpRequest;
     return new Promise((resolve, reject) => {
-      const fail = (error: unknown) => reject(new RequisitionUnavailable(`Requisition unreachable: ${(error as any)?.code ?? (error as any)?.name ?? "error"}`));
+      let settled = false;
+      const refuse = (error: RequisitionUnavailable) => { if (!settled) { settled = true; reject(error); } };
+      const fail = (error: unknown) => refuse(new RequisitionUnavailable(`Requisition unreachable: ${(error as any)?.code ?? (error as any)?.name ?? "error"}`));
       const req = send(options, (res: IncomingMessage) => {
+        const tooLarge = () => {
+          refuse(new RequisitionUnavailable(`Requisition answered more than ${MAX_ANSWER_BYTES} bytes; refused unread`));
+          res.destroy();
+          req.destroy();
+        };
+        const declared = Number(res.headers["content-length"]);
+        if (Number.isFinite(declared) && declared > MAX_ANSWER_BYTES) return tooLarge();
         const chunks: Buffer[] = [];
-        res.on("data", (c: Buffer) => chunks.push(c));
-        res.on("end", () => resolve({ status: res.statusCode ?? 0, raw: Buffer.concat(chunks) }));
+        let size = 0;
+        res.on("data", (c: Buffer) => {
+          if (settled) return;
+          size += c.length;
+          if (size > MAX_ANSWER_BYTES) return tooLarge(); // never more than the bound is kept
+          chunks.push(c);
+        });
+        res.on("end", () => { if (!settled) { settled = true; resolve({ status: res.statusCode ?? 0, raw: Buffer.concat(chunks) }); } });
         res.on("error", fail);
         res.on("aborted", () => fail(new Error("aborted")));
       });

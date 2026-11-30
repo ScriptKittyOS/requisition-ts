@@ -71,7 +71,7 @@ export class FakeRequisition {
   registry: { entries: Json[] };
   requests = new Map<string, Json>();
   statements = new Map<string, { record: Envelope; row: Json }>();
-  claims = new Map<string, { digest: string; response: Json }>();
+  claims = new Map<string, { id: string; digest: string; response: Json }>();
   spent = new Set<string>();
   outcomes: Json[] = [];
   idempotency = new Map<string, string>();
@@ -81,6 +81,7 @@ export class FakeRequisition {
   forceDeny: string | null = null;
   statusOverride: number | null = null;
   failPaths = new Set<string>();
+  loseAnswerOnce = new Set<string>(); // the request to this path is handled, then the connection is cut: the answer is lost
   calls: Array<{ method: string; path: string; body: Buffer; headers: Record<string, string | string[] | undefined> }> = [];
   autoApproveAfter: number | null = null;
   corruptSignatures = false;
@@ -165,6 +166,7 @@ export class FakeRequisition {
       if (this.rawResponse && this.rawResponse.path === path) return send(this.rawResponse.status, null, Buffer.from(this.rawResponse.body));
       if (this.statusOverride || this.failPaths.has(path)) return send(this.statusOverride ?? 503, { error: "service_unavailable" }, null);
       const [status, obj, raw] = this.dispatch(method, path, req.headers, body);
+      if (this.loseAnswerOnce.delete(path)) { req.socket.destroy(); return; }
       send(status, obj, raw);
     });
   }
@@ -332,7 +334,7 @@ export class FakeRequisition {
         const exp = found ? parseInstant(JSON.parse(found.record.signed_payload).metadata.exp) : null;
         if (this.forceDeny || !found || found.row.revoked || !exp || now >= exp) return [409, { error: "decision_superseded" }, null];
       }
-      return [200, this.tampered(this.withCosignature({ ...stored }, stored.decision)), null];
+      return [200, this.tampered(this.release(this.withCosignature({ ...stored }, stored.decision), claim.id, true)), null];
     }
     let verdict = "allow";
     let code: string | null = null;
@@ -353,11 +355,20 @@ export class FakeRequisition {
       decided_at: instant(now) };
     if (code) md.code = code;
     if (verdict === "allow") md.exec_not_after = instant(new Date(Math.min(notAfter.getTime(), now.getTime() + 60_000)));
-    const record = this.record("requisition.lab.decision.v0", "requisition.lab.nonce_claim", randomUUID(), md, "decision");
+    const claimId = randomUUID(); // the nonce claim: unique on (caller_id, nonce); the signed decision's subject_id
+    const record = this.record("requisition.lab.decision.v0", "requisition.lab.nonce_claim", claimId, md, "decision");
     const response: Json = { verdict, code, decision: record, decision_receipt_id: randomUUID(), receipt_hash: record.receipt_hash,
       statement_id: body.statement_id, statement_id_label: "lab-v0", exec_not_after: md.exec_not_after ?? null };
-    this.claims.set(claimKey, { digest, response });
-    return [200, this.tampered(this.withCosignature({ ...response }, record)), null];
+    this.claims.set(claimKey, { id: claimId, digest, response });
+    return [200, this.tampered(this.release(this.withCosignature({ ...response }, record), claimId, false)), null];
+  }
+
+  /** As Requisition's execute route answers: every answer of an execute (allow or deny) names the nonce claim it belongs
+   * to (`release_id`, the signed decision's subject_id) and says whether it is the answer that created the claim
+   * (`replayed: false`) or a later answer of it, an exact retry (`replayed: true`). Both members are unsigned wrapper
+   * members; the signed decision is byte-identical on every answer. */
+  private release(answer: Json, claimId: string, replayed: boolean): Json {
+    return { ...answer, release_id: claimId, replayed };
   }
 
   private tampered(answer: Json): Json {

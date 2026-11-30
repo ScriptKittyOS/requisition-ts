@@ -1,84 +1,98 @@
-# Releasing requisition-ts to npm
+# Releasing requisition-ts
 
-The checks around `npm publish`. Each one has an expected result written down; a different result stops the
-release, and nothing is published until it is explained.
+A release is published by the workflow `.github/workflows/release.yml`, never from a laptop. It starts when a signed
+tag `vV` is pushed, and it publishes only files whose SHA-256 equals the digests committed, and signed, before the
+tag. The workflow's build job holds no secret; its publish job runs only after the required reviewer approves it in
+the GitHub environment `release`. How a user checks the result: `SECURITY.md`, "Verify this release".
 
-Before these steps, `package.json` holds the version to publish (`V` below) and the commit to publish is tagged.
+The trust root is held outside the repository: the variables `RELEASE_OPENPGP_FPRS` (the accepted OpenPGP
+fingerprints, separated by spaces) and `RELEASE_MLDSA87_KEY_SHA256` (the SHA-256 of the ML-DSA-87 release key) of the
+environment `release`, set by the owner (Settings, Environments, `release`, Environment variables), together with the
+required reviewer. Before it writes anything, the publish job checks that the tag is signed by one of those OpenPGP
+keys and that `RELEASE-SIGNERS` lists exactly them, and that `RELEASE-SHA256SUMS` is signed by that ML-DSA-87 key and
+that `RELEASE-KEYS.json` lists exactly it; any difference fails the job. The signatures and the key files in the
+repository are checked against those values, never trusted alone. The workflow that runs is the one at the tag, so a
+tag whose workflow leaves that check out is stopped only by the reviewer: approve only a run of the reviewed workflow
+(section 3).
 
-## 1. The tests
+`V` below is the version to publish, already set in `version` in `package.json` in the commit to release.
+
+## 1. Build the reviewed files and record their digests
+
+From a clean checkout of the commit to release (the same scripts the workflow runs):
 
 ```sh
-npm ci
-npm test
+.github/release/build.sh HEAD ../release-out          # node 22.23.2, npm 12.2.0 (.github/release/install-npm.sh)
+(cd ../release-out && sha256sum -- * | LC_ALL=C sort -k2) > RELEASE-SHA256SUMS
 ```
 
-Expected: 0 failed, 0 skipped.
-
-## 2. The dry run, before publishing
+Review those files (unpack each, check what the registry will show), then sign the list with the ML-DSA-87 release
+key. Any ML-DSA-87 signer works; both of these make the pure signature with the empty context:
 
 ```sh
-npm publish --dry-run
-npm pack --dry-run --json
+openssl pkeyutl -sign -rawin -inkey RELEASE-KEY.pem -in RELEASE-SHA256SUMS -out sums.sig      # OpenSSL 3.5+
+# or: aws kms sign --key-id KEY --signing-algorithm ML_DSA_SHAKE_256 --message-type RAW \
+#       --message fileb://RELEASE-SHA256SUMS --output text --query Signature | base64 -d > sums.sig
+python3 -I .github/release/wrap_release_signature.py wrap --sums RELEASE-SHA256SUMS \
+    --public-key RELEASE-KEY.pub.der --raw-signature sums.sig > RELEASE-SHA256SUMS.mldsa87.json
 ```
 
-Neither uploads anything, and the second writes no package file. Expected in what the first prints:
+Commit `RELEASE-SHA256SUMS` and `RELEASE-SHA256SUMS.mldsa87.json` (and, the first time, the release keys in
+`RELEASE-KEYS.json`, `RELEASE-SIGNERS` and `RELEASE-SIGNERS.asc`; a key with the status `test` is refused by the
+workflow).
 
-- `name: requisition-ts` and `version: V`;
-- the files `package.json`, `README.md`, `LICENSE`, `NOTICE`, and files under `dist/src/` and `dist/bin/`: no file
-  from `src/`, `test/`, `tools/` or `node_modules/`;
-- no line that says the upload is staged, held for review or made under another version.
+## 2. The signed tag
 
-Write down the `integrity` value the second command prints. The first command's report cuts that value short
-(`sha512-...[...]...`); `npm pack --dry-run --json` prints it whole (seen with npm 12.2.0), for the same package
-file built from the same files.
+```sh
+git tag -s vV -m "requisition-ts V"
+git verify-tag vV
+.github/release/verify-tag.sh vV V
+```
 
-## 3. The versions on the registry, before
+The tag must be an annotated tag signed by a key that `RELEASE-SIGNERS` lists with the status `release`.
+
+## 3. Push, then approve
+
+Push the commit and the tag. The build job checks the tag, the signature on `RELEASE-SHA256SUMS`, runs the tests,
+rebuilds every file from the tag and compares it with `RELEASE-SHA256SUMS`; its summary shows the digests. Approve
+the `release` environment only when all of these hold:
+
+- the build job passed and its summary shows the digests you committed;
+- the run is of the tag and the commit you made, and its `.github/workflows/release.yml` is the reviewed one;
+- `RELEASE-SIGNERS`, `RELEASE-SIGNERS.asc` and `RELEASE-KEYS.json` are those of the last release, or the release keys
+  were changed on purpose and the environment's two variables were changed to the new keys for this release.
+
+The publish job then runs these steps, in this order:
+
+1. it checks the release keys against the environment's variables, then compares the file again with
+   `RELEASE-SHA256SUMS`: nothing is public yet, and a failure here publishes nothing;
+2. it attests the files (SLSA build provenance): from here on, what a step wrote stays written;
+3. it publishes the reviewed package file itself to npm by trusted publishing (`npm publish <file>`; npm records its
+   provenance statement);
+4. it creates the GitHub release with every file, the signed digest list, the key file, the bill of materials and the
+   attestation bundle; its notes name the values of the two variables.
+
+A failure in step 2 or 3 leaves what was written before it stopped (the attestation; in step 3, the version if npm had
+accepted it). A failure in step 4 leaves the version on npm without its GitHub release. In every case fix the cause in
+a new commit, rebuild and re-sign the digests, and tag a new version: a pushed tag is never moved, and npm never takes
+a version number again, even after an unpublish.
+
+## 4. After the release, on npm (`requisition-ts`)
 
 ```sh
 npm view requisition-ts versions --json
-```
-
-Expected, as of 2026-11-19, exactly:
-
-```json
-["0.0.0-stage", "0.1.0"]
-```
-
-`0.1.0` is the published release. `0.0.0-stage` is a placeholder that npm's staged publishing created on 2026-11-17,
-one minute before `0.1.0`: it holds a `package.json` and a `README.md` and no code. It was not meant to exist.
-Staged publishing is not used for this package.
-
-When a release is published, this list in this file gains its version, in the same commit that sets the next
-version.
-
-## 4. Publish
-
-```sh
-npm publish
-```
-
-## 5. The versions on the registry, after
-
-```sh
-npm view requisition-ts versions --json
-```
-
-Expected: exactly the list of step 3 with `V` added, and no other entry. For `V` = `0.2.0`:
-
-```json
-["0.0.0-stage", "0.1.0", "0.2.0"]
-```
-
-Then:
-
-```sh
 npm view requisition-ts@V dist.integrity
 npm view requisition-ts dist-tags --json
+npm pack requisition-ts@V && sha256sum --strict -c RELEASE-SHA256SUMS
 ```
 
-Expected: the `integrity` value written down in step 2, and `{"latest": "V"}`.
+Expected: the list of versions before the release with `V` added and no other entry (as of 2026-11-25 before 0.3.0:
+`["0.0.0-stage", "0.1.0", "0.2.0", "0.2.1"]`; `0.0.0-stage` is a placeholder npm's staged publishing created on
+2026-11-17, `0.1.0` and `0.2.0` are deprecated); `{"latest": "V"}`; the file downloaded from npm equal to the reviewed
+one. An entry the list before plus `V` does not account for is a version nobody reviewed: do not unpublish it in a
+hurry (a version number cannot be used again); read what it holds with `npm view requisition-ts@<version>
+dist.tarball`, download and unpack that file without installing it, then decide between `npm deprecate` (reversible)
+and `npm unpublish`. When a release is published, the list in this file gains its version in the commit that sets the
+next version.
 
-An entry that step 3 plus `V` does not account for is a version nobody reviewed. Do not unpublish it in a hurry
-(an unpublished version number cannot be used again): read what it holds with
-`npm view requisition-ts@<that version> dist.tarball`, download and unpack that file without installing it, and
-decide then between `npm deprecate` (reversible) and `npm unpublish`.
+Then the checks of `SECURITY.md`, "Verify this release", on the published files.

@@ -21,7 +21,8 @@ const SOURCE_SUFFIXES = new Set([".ts", ".js", ".mjs", ".cjs", ".py", ".sh"]);
 // The header is a comment in the first lines of the file (after a "#!" line, where there is one).
 const HEADER_LINES = 5;
 const COMMENT_LEADERS = ["//", "#"];
-const EXEMPT: Record<string, string> = {};
+const EXEMPT: Record<string, string> = {
+};
 
 function tracked(): string[] {
   // a failure to list the files FAILS the test; it never skips

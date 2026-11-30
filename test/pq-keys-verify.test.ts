@@ -67,7 +67,7 @@ function entry(keyId: string, algorithm: string, raw: Uint8Array, status = "acti
 }
 const ED_ID = "requisition_lab_dev_ed25519_v0", ML_ID = "requisition_lab_dev_mldsa87_v0";
 const keyFile = (entries: unknown[]) => Buffer.from(JSON.stringify({ entries }));
-const registry = () => KeyRegistry.fromBytes(keyFile([entry(ED_ID, "ed25519", edRaw), entry(ML_ID, "mldsa87", ml.publicKey)]));
+const registry = () => KeyRegistry.fromBytes(keyFile([entry(ED_ID, "ed25519", edRaw), entry(ML_ID, "mldsa87", ml.publicKey)]), { acceptSigners: null });
 
 function makeRecord(receiptType: string, metadata: Record<string, unknown>, o: { cosign?: string | null; pqPrimary?: boolean } = {}) {
   const md: Record<string, unknown> = { ...metadata };
@@ -85,19 +85,22 @@ const args = argumentsObject("refund-agent", "s-1", ACT_TYPE, refundArgs());
 const decisionMd = { verdict: "allow", principal: "p", act_type: ACT_TYPE, act_hash: copy.actHash(ACT_TYPE, args), act_hash_alg: copy.ACT_HASH_ALG,
   display_projection_digest: copy.displayDigest(args), statement_id: "5".repeat(64), nonce: "n", not_after: "2026-11-09T12:02:00Z", exec_not_after: "2026-11-09T12:01:00Z" };
 
-test("key registry: Ed25519 and ML-DSA-87 active or retired (the key rule decides when each signs); a wrong fingerprint or length is skipped; a duplicate id is an error", () => {
+test("key registry: Ed25519 and ML-DSA-87 active or retired (the key rule decides when each signs); a wrong fingerprint or length is no usable key (refused with its reason); a duplicate id is an error", () => {
   const r = KeyRegistry.fromBytes(keyFile([
     entry("ed_retired", "ed25519", edRaw, "retired"), entry("ml_retired", "mldsa87", ml.publicKey, "retired"),
     entry("ed_badfp", "ed25519", edRaw, "active", "0".repeat(64)), entry("ed_short", "ed25519", edRaw.subarray(0, 31)),
-    { key_id: "x", algorithm: "rsa", public_key: "", public_key_fingerprint: "", status: "active" },
-  ]));
+  ]), { acceptSigners: null });
   assert.equal(r.algorithm("ed_retired"), "ed25519");
   assert.equal(r.algorithm("ml_retired"), "mldsa87", "a retired ML-DSA-87 key still verifies its own window, so PQ history survives rotation");
   assert.equal(r.algorithm("ed_badfp"), null);
   assert.equal(r.algorithm("ed_short"), null);
-  assert.equal(r.algorithm("x"), null);
-  assert.throws(() => KeyRegistry.fromBytes(keyFile([entry(ED_ID, "ed25519", edRaw), entry(ED_ID, "ed25519", edRaw)])), KeyFileError);
-  assert.throws(() => KeyRegistry.fromBytes(Buffer.from("{}")), KeyFileError);
+  assert.equal(r.check({ key_id: "ed_badfp", signed_payload: "{}", signature: "", receipt_hash: "" }), "key_fingerprint_mismatch");
+  assert.equal(r.check({ key_id: "ed_short", signed_payload: "{}", signature: "", receipt_hash: "" }), "key_public_key_malformed");
+  // an entry of an algorithm this reader does not know makes the whole file unread (the key file form)
+  assert.throws(() => KeyRegistry.fromBytes(keyFile([entry(ED_ID, "ed25519", edRaw), { key_id: "x", algorithm: "rsa", public_key: "", public_key_fingerprint: "", status: "active" }]), { acceptSigners: null }),
+    (e: any) => e instanceof KeyFileError && e.code === "key_algorithm_unknown");
+  assert.throws(() => KeyRegistry.fromBytes(keyFile([entry(ED_ID, "ed25519", edRaw), entry(ED_ID, "ed25519", edRaw)]), { acceptSigners: null }), KeyFileError);
+  assert.throws(() => KeyRegistry.fromBytes(Buffer.from("{}"), { acceptSigners: null }), KeyFileError);
 });
 
 test("Ed25519 and ML-DSA-87 envelopes verify; one flipped bit, another key id, or junk base64 does not", () => {
@@ -184,12 +187,12 @@ test("small-order and non-canonical Ed25519 keys are refused at key load (as req
   for (const c of v.cases) {
     assert.equal(ed25519KeyAcceptable(hex(c.public_key_hex)), c.python_key_acceptable, c.what);
     const raw = Buffer.from(c.public_key_hex, "hex");
-    const r = KeyRegistry.fromBytes(keyFile([entry("k", "ed25519", raw)]));
+    const r = KeyRegistry.fromBytes(keyFile([entry("k", "ed25519", raw)]), { acceptSigners: null });
     assert.equal(r.algorithm("k"), c.python_key_acceptable ? "ed25519" : null, c.what);
   }
   const identityRecord = { signature: Buffer.concat([Buffer.from("01" + "00".repeat(31), "hex"), Buffer.alloc(32)]).toString("base64"),
     key_id: "k", signed_payload: "{}", receipt_hash: sha256("{}") };
-  const r = KeyRegistry.fromBytes(keyFile([entry("k", "ed25519", Buffer.from("01" + "00".repeat(31), "hex"))]));
+  const r = KeyRegistry.fromBytes(keyFile([entry("k", "ed25519", Buffer.from("01" + "00".repeat(31), "hex"))]), { acceptSigners: null });
   assert.equal(r.verify(identityRecord), false, "the any-message forgery under the identity key never verifies here");
 });
 
@@ -211,7 +214,7 @@ test("the tree digest covers the package directories Node resolves, and key load
   // unchanged, it loads a key file; with ONE byte of @noble/curves changed, key loading refuses (PinnedTreeChanged)
   const loadKeys = (root: string) => spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e",
     `import { KeyRegistry } from ${JSON.stringify(pathToFileURL(join(root, "src", "keys.ts")).href)};
-     try { KeyRegistry.fromBytes(Buffer.from(process.argv[1])); console.log("loaded"); } catch (e) { console.log(e.name); }`,
+     try { KeyRegistry.fromBytes(Buffer.from(process.argv[1]), { acceptSigners: null }); console.log("loaded"); } catch (e) { console.log(e.name); }`,
     keyFile([entry(ED_ID, "ed25519", edRaw)]).toString()], { encoding: "utf8" });
   const tmp = mkdtempSync(join(tmpdir(), "requisition-ts-tree-"));
   try {
