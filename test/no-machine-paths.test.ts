@@ -21,7 +21,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "./support/vectors.ts";
 
@@ -86,6 +86,9 @@ const PUBLIC_COMMITS: Record<string, string> = {
   "9000827c": "actions/download-artifact v8.0.2, the release commit of that tag, pinned by .github/workflows/release.yml",
   "949feb24": "actions/setup-node v7.1.0, the release commit of that tag, pinned by .github/workflows/release.yml",
   "1e69f48a": "actions/attest v4.2.2, the release commit of that tag, pinned by .github/workflows/release.yml",
+  "ee97df44": "this repository's public tag v0.3.0: the commit it names (VERSIONS)",
+  "5604da3e": "this repository's public tag v0.3.0: the tag object (VERSIONS)",
+  "61f45655": "this repository's public tag v0.3.0: the tree of its commit (VERSIONS)",
 };
 const NAMED_NOT_A_COMMIT = /(?:requisition_aws tree: `|"requisition_aws_tree": "|PINNED_TREE = "|[Ss][Hh][Aa]-?256:? )$/;
 const NOT_A_COMMIT_WORDS = new Set(["ed25519"]);
@@ -95,10 +98,34 @@ const PATH_PIECES = /[/_.\- ]/;
 const masked = (line: string) => line.replace(UUID, (m) => " ".repeat(m.length));
 const kept = (token: string) => token.slice(0, 8) in PUBLIC_COMMITS || NOT_A_COMMIT_WORDS.has(token);
 
+// The release tag test repository (its files in .github/release/tests/mldsa-tag/): the statements there name its tree,
+// its one commit and its tag objects, by their git ids. Each id is derived here from the files that make the object
+// (repo/, the commit header README.md there states, the *.tag files), so a reader can recompute every one; in that
+// folder only those ids are kept, and any other id is read like any other.
+const RELEASE_TAG_TESTS = ".github/release/tests/mldsa-tag/";
+const gitId = (kind: string, data: Buffer) =>
+  createHash("sha1").update(Buffer.concat([Buffer.from(`${kind} ${data.length}\0`), data])).digest("hex");
+
+function releaseTagTestIds(base = join(ROOT, RELEASE_TAG_TESTS)): Set<string> {
+  if (!existsSync(join(base, "repo"))) return new Set();
+  const names = readdirSync(join(base, "repo")).filter((n) => statSync(join(base, "repo", n)).isFile())
+    .sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+  const tree = gitId("tree", Buffer.concat(names.map((n) => Buffer.concat([Buffer.from(`100644 ${n}\0`),
+    Buffer.from(gitId("blob", readFileSync(join(base, "repo", n))), "hex")]))));
+  const who = "Release Test <release-test@example.invalid> 1796342400 +0000";
+  const commit = gitId("commit", Buffer.from(`tree ${tree}\nauthor ${who}\ncommitter ${who}\n\nrelease tag test commit\n`));
+  const tags = (readdirSync(base, { recursive: true }) as string[]).filter((n) => n.endsWith(".tag"))
+    .map((n) => gitId("tag", readFileSync(join(base, n))));
+  return new Set([tree, commit, ...tags]);
+}
+
+const RELEASE_TAG_TEST_IDS = releaseTagTestIds();
+
 function refused(name: string, line: string, token: string, start: number): boolean {
   const before = line.slice(0, start);
   const after = line.slice(start + token.length, start + token.length + 1);
   if (kept(token) || NAMED_NOT_A_COMMIT.test(before)) return false;
+  if (name.startsWith(RELEASE_TAG_TESTS) && RELEASE_TAG_TEST_IDS.has(token)) return false;
   if (NAMED_AS_COMMIT.test(before)) return true;
   if (before.endsWith("-") || after === "-") return false;
   return token.length <= 12 || token.length === 40 || PROSE.some((ext) => name.endsWith(ext));
@@ -210,6 +237,17 @@ test("the commit check refuses a private commit and keeps the named values", () 
   assert.deepEqual(commitIdsIn("p.md", "requisition " + FAKE_40 + " here\nbuilt from an id of " + FAKE_16 + " characters"),
     ["p.md:1: " + FAKE_40, "p.md:2: " + FAKE_16]);
   assert.deepEqual(commitIdsIn("seven.ts", "// as at " + FAKE_7), ["seven.ts:1: " + FAKE_7]);
+});
+
+test("the release tag test ids are derived, and only they are kept", () => {
+  // the tree, the commit, and the three tag objects (v1.0.0, v1.0.1, and forged/v1.0.3 whose target is v1.0.1's)
+  assert.equal(RELEASE_TAG_TEST_IDS.size, 5);
+  const commit = readFileSync(join(ROOT, RELEASE_TAG_TESTS, "commit"), "utf8").trim();
+  assert.ok(RELEASE_TAG_TEST_IDS.has(commit));
+  const statement = RELEASE_TAG_TESTS + "v1.0.0/RELEASE-TAG.json";
+  assert.deepEqual(commitIdsIn(statement, `  "commit": "${commit}",`), []);
+  assert.deepEqual(commitIdsIn(statement, `  "commit": "${FAKE_40}",`), [`${statement}:1: ${FAKE_40}`]);
+  assert.deepEqual(commitIdsIn("elsewhere.json", `  "commit": "${commit}",`), [`elsewhere.json:1: ${commit}`]);
 });
 
 test("the commit check reads paths", () => {

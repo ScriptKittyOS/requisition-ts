@@ -5,7 +5,7 @@
 // the Requisition version of 2026-10-26); it uses test/support/canonical-copy.ts, never the code under test.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { generateKeyPairSync, randomUUID, sign as edSign, type KeyObject } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign as edSign, type KeyObject } from "node:crypto";
 import { ml_dsa87 } from "@noble/post-quantum/ml-dsa.js";
 import { ACT_HASH_ALG, actHash, displayDigest, encode, sha256hex } from "./canonical-copy.ts";
 
@@ -59,6 +59,15 @@ export type FakeOptions = {
   cosign?: null | "signed" | "seat_absent" | "signed_bytes_over_bound";
 };
 
+/** A caller credential in the server's form (rqc_<16 hex>_<64 hex>_<8 hex>), derived from `tag`: no secret, anyone can
+ *  derive it; tests that need a credential the client accepts take one from here. */
+export function syntheticCredential(tag: string): string {
+  const h = createHash("sha256").update(tag).digest("hex") + createHash("sha256").update(tag + "/2").digest("hex");
+  return `rqc_${h.slice(0, 16)}_${h.slice(16, 80)}_${h.slice(80, 88)}`;
+}
+
+export const TEST_CREDENTIAL = syntheticCredential("fake-requisition");
+
 export class FakeRequisition {
   credential: string;
   principal: string;
@@ -98,7 +107,7 @@ export class FakeRequisition {
   baseUrl = "";
 
   constructor(o: FakeOptions = {}) {
-    this.credential = o.credential ?? "rqc_test_credential";
+    this.credential = o.credential ?? TEST_CREDENTIAL;
     this.principal = o.principal ?? "rqp_" + "0".repeat(32);
     this.actTypes = o.actTypes ?? {};
     this.now = o.now ?? (() => new Date(Math.floor(Date.now() / 1000) * 1000));

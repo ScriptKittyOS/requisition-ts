@@ -24,13 +24,15 @@ const NOT_CODES = new Set([
   "receipt_type", "release_id", "signed_payload", "subject_id", "valid_from", "valid_to",
   // settings of the proxy's configuration
   "accept_signers", "allow_classical_only", "allow_plaintext_private", "allow_single_instance_store", "allowed_origins",
-  "approval_base_url", "caller_id", "credential_file", "keys_file", "keys_max_age_seconds", "pass_env", "proxy_id",
+  "approval_base_url", "ca_file", "caller_id", "credential_file", "keys_file", "keys_max_age_seconds", "pass_env", "proxy_id",
   "require_pq", "tokens_file", "unix_socket",
   // the gate's and the proxy's own codes, and the encoder's refusals (not rows of the verifiers' code table)
   "approval_already_used", "release_mismatch", "release_replayed", "release_unreadable", "float_refused",
   "integer_out_of_range", "malformed_member", "input_required",
   // a value of verifyRecord's `signature` member, and the code table's name for this package
   "unknown_key", "ts_lib",
+  // the name of the folder npm installs packages in
+  "node_modules",
 ]);
 
 test("the README's list of this package's codes is the code table's rows for ts_lib", () => {

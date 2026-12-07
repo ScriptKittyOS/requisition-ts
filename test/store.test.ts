@@ -7,12 +7,13 @@ import { test, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtempSync, rmSync, statSync, existsSync, writeFileSync, chmodSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, existsSync, writeFileSync, chmodSync, mkdirSync, readdirSync, symlinkSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { Store, StoreError, checkPragmas, idempotencyKey, positionOf, AUTHORITY_EQUIVOCATED, APPROVAL_ALREADY_USED, STATEMENT_ALREADY_USED, APPROVAL_UNKNOWN } from "../src/store.ts";
+import { newOrOwnFile } from "../src/safefile.ts";
 import * as copy from "./support/canonical-copy.ts";
 import { Clock, ROOT_DIR } from "./support/store-helpers.ts";
 
@@ -238,6 +239,102 @@ test("an existing store file with a mode wider than 0600 is refused (fail closed
   assert.throws(() => new Store(path, clock.fn), StoreError);
   chmodSync(path, 0o600);
   new Store(path, clock.fn).close();
+});
+
+// --- the store's folder and file are this account's alone ------------------------------------------------------
+// Another account of a shared host could make the folder first and plant the store file, or a link at its name; it is
+// played here by the folder's mode, by a link, and by the account the owner is compared with (process.getuid).
+
+test("a folder every account may write (no sticky bit) is refused, and nothing is made in it", () => {
+  const open = join(dir, "open");
+  mkdirSync(open);
+  chmodSync(open, 0o777);
+  assert.throws(() => new Store(join(open, "store.db"), clock.fn), /every account may write/);
+  assert.deepEqual(readdirSync(open), []);
+});
+
+test("a folder another account owns is refused", () => {
+  const theirs = join(dir, "theirs");
+  mkdirSync(theirs, { mode: 0o700 });
+  const owner = statSync(theirs).uid;
+  const getuid = mock.method(process as unknown as { getuid: () => number }, "getuid", () => owner + 1);
+  try {
+    // the folder itself is refused (its own path named), before anything is made in it
+    assert.throws(() => new Store(join(theirs, "store.db"), clock.fn), (e: Error) => e.message.includes(`${theirs}: owned by another account`));
+  } finally {
+    getuid.mock.restore();
+  }
+  assert.deepEqual(readdirSync(theirs), []);
+});
+
+test("a link at the store's name is refused, never followed", () => {
+  const victim = join(dir, "victim.db");
+  writeFileSync(victim, "");
+  chmodSync(victim, 0o600);
+  const path = join(dir, "linked.db");
+  symlinkSync(victim, path);
+  assert.throws(() => new Store(path, clock.fn), /a link/);
+  assert.equal(statSync(victim).size, 0);
+});
+
+test("a link at the store's folder is refused, and nothing is made where it points", () => {
+  const target = join(dir, "private");
+  mkdirSync(target, { mode: 0o700 });
+  symlinkSync(target, join(dir, "linked"));
+  assert.throws(() => new Store(join(dir, "linked", "store.db"), clock.fn), /a link, not a folder/);
+  assert.deepEqual(readdirSync(target), []);
+});
+
+test("the store's folder, when the store makes it, is mode 0700 whatever the process's default", () => {
+  const folder = join(dir, "made-here");
+  const previous = process.umask(0o022);
+  try {
+    new Store(join(folder, "store.db"), clock.fn).close();
+  } finally {
+    process.umask(previous);
+  }
+  assert.equal(statSync(folder).mode & 0o7777, 0o700);
+});
+
+test("a folder every account may write WITH the sticky bit is accepted (no account can swap another's names)", () => {
+  const sticky = join(dir, "sticky");
+  mkdirSync(sticky);
+  chmodSync(sticky, 0o1777);
+  new Store(join(sticky, "store.db"), clock.fn).close();
+  assert.equal(statSync(join(sticky, "store.db")).mode & 0o777, 0o600);
+});
+
+test("a folder another group may write is refused, and nothing is made in it", () => {
+  const shared = join(dir, "shared");
+  mkdirSync(shared);
+  chmodSync(shared, 0o770);
+  const group = statSync(shared).gid;
+  const getgid = mock.method(process as unknown as { getgid: () => number }, "getgid", () => group + 1);
+  try {
+    assert.throws(() => new Store(join(shared, "store.db"), clock.fn), (e: Error) => e.message.includes(`${shared}: the group ${group}`));
+  } finally {
+    getgid.mock.restore();
+  }
+  assert.deepEqual(readdirSync(shared), []);
+});
+
+test("a folder at the store's name is refused as not a regular file", () => {
+  const path = join(dir, "folder.db");
+  mkdirSync(path, { mode: 0o700 });
+  assert.throws(() => new Store(path, clock.fn), /not a regular file/);
+});
+
+test("a store file another account owns is refused (the file's own owner check, in a folder of this account)", () => {
+  const path = join(dir, "theirs.db");
+  writeFileSync(path, "");
+  chmodSync(path, 0o600);
+  const owner = statSync(path).uid;
+  const getuid = mock.method(process as unknown as { getuid: () => number }, "getuid", () => owner + 1);
+  try {
+    assert.throws(() => newOrOwnFile(path), (e: Error) => e.message.includes(`${path}: owned by another account (uid ${owner})`));
+  } finally {
+    getuid.mock.restore();
+  }
 });
 
 test("the engine settings are read back; anything but WAL + synchronous=FULL is refused", () => {

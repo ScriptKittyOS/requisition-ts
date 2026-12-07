@@ -48,7 +48,6 @@
 
 import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { ed25519 } from "@noble/curves/ed25519.js";
 import { configSeconds, configSigners } from "./config.ts";
 import { parseBounded } from "./json.ts";
 import { MLDSA87_PUBLIC_BYTES, MLDSA87_SIGNATURE_BYTES, ensureTree, verifyMldsa87 } from "./pq.ts";
@@ -92,6 +91,7 @@ export function ed25519Verify(rawPublicKey: Uint8Array, signature: Uint8Array, m
  * identity). That refuses small-order, non-canonical and MIXED-order keys (a prime-order point plus a torsion point), on which
  * verifiers that reduce h mod L and verifiers that do not answer differently for one signature. An honest key a*B is prime order. */
 export function ed25519KeyAcceptable(rawPublicKey: Uint8Array): boolean {
+  const { ed25519 } = ensureTree(); // the pinned tree first (PinnedTreeChanged), outside the catch below
   try {
     if (rawPublicKey.length !== 32) return false;
     const point = ed25519.Point.fromBytes(Uint8Array.from(rawPublicKey), false);
@@ -105,6 +105,7 @@ const GROUP_ORDER_L = 2n ** 252n + 27742317777372353535851937790883648493n;
 
 /** 64 bytes, R a canonical point encoding (the strict decode of a key) and S < L: the one signature encoding every verifier accepts. */
 export function ed25519SignatureCanonical(signature: Uint8Array): boolean {
+  const { ed25519 } = ensureTree(); // the pinned tree first (PinnedTreeChanged), outside the catch below
   try {
     if (signature.length !== 64) return false;
     ed25519.Point.fromBytes(Uint8Array.from(signature.subarray(0, 32)), false);
@@ -344,10 +345,11 @@ export class KeyRegistry {
   }
 
   /** THE POST-QUANTUM EXPECTATION (the header): true when the pinned file holds an ML-DSA-87 entry. Nothing of a record
-   * enters it (not its signer, its signed instant or its `cosign` claim), nor the entry's signer, standing or window. */
+   * enters it (not its signer, its signed instant or its `cosign` claim), nor the entry's signer, standing or window.
+   * Holding an ML-DSA-87 key is enough on every construction path: no argument of the constructor leaves it off. */
   pqExpected(): boolean {
     this.refresh();
-    return this.pqDeclared;
+    return this.pqDeclared || this.ml.size > 0;
   }
 
   /** null when the record's signature verifies under a key the rule lets sign at its signed instant, else the reason.

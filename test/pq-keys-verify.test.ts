@@ -206,27 +206,31 @@ test("verifyMldsa87 answers false, never throws, for an over-long context or a w
 
 // --- the pinned package tree -------------------------------------------------------------
 
-test("the tree digest covers the package directories Node resolves, and key loading checks it first", () => {
+test("the tree digest covers the package folders the folder lookup finds, and key loading checks it first", () => {
   const dirs = nobleDirectories();
   assert.equal(dirs.length, 4);
   for (const d of dirs) assert.ok(d.includes("@noble"), d);
   // a copy of the package (src + package.json + the four noble packages), loaded in a child process:
   // unchanged, it loads a key file; with ONE byte of @noble/curves changed, key loading refuses (PinnedTreeChanged)
-  const loadKeys = (root: string) => spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e",
+  const loadKeys = (root: string, entries: unknown[] = [entry(ED_ID, "ed25519", edRaw)]) => spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e",
     `import { KeyRegistry } from ${JSON.stringify(pathToFileURL(join(root, "src", "keys.ts")).href)};
      try { KeyRegistry.fromBytes(Buffer.from(process.argv[1]), { acceptSigners: null }); console.log("loaded"); } catch (e) { console.log(e.name); }`,
-    keyFile([entry(ED_ID, "ed25519", edRaw)]).toString()], { encoding: "utf8" });
+    keyFile(entries).toString()], { encoding: "utf8" });
+  const mlOnly = [entry(ML_ID, "mldsa87", ml.publicKey)];
   const tmp = mkdtempSync(join(tmpdir(), "requisition-ts-tree-"));
   try {
     cpSync(join(ROOT, "src"), join(tmp, "src"), { recursive: true });
     cpSync(join(ROOT, "package.json"), join(tmp, "package.json"));
     for (const d of dirs) cpSync(d, join(tmp, "node_modules", "@noble", basename(d)), { recursive: true });
     assert.equal(loadKeys(tmp).stdout.trim(), "loaded", loadKeys(tmp).stderr);
+    assert.equal(loadKeys(tmp, mlOnly).stdout.trim(), "loaded", loadKeys(tmp, mlOnly).stderr);
     const victim = join(tmp, "node_modules", "@noble", "curves", "utils.js");
     const bytes = readFileSync(victim);
     bytes[bytes.length - 1] = bytes[bytes.length - 1] === 0x0a ? 0x20 : 0x0a;
     writeFileSync(victim, bytes);
     assert.equal(loadKeys(tmp).stdout.trim(), "PinnedTreeChanged");
+    // a key file with no Ed25519 entry (nothing screened by @noble/curves) is refused at load too: loading checks first
+    assert.equal(loadKeys(tmp, mlOnly).stdout.trim(), "PinnedTreeChanged");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

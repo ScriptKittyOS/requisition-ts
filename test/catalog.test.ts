@@ -16,6 +16,7 @@ import { ToolRegistry } from "../src/registry.ts";
 import { TOOLS } from "./support/fake-upstream.ts";
 import { throwsCode } from "./support/assert-code.ts";
 import { load, b64 } from "./support/vectors.ts";
+import { TEST_CREDENTIAL } from "./support/fake-requisition.ts";
 
 const cat = load("python/catalog.json");
 
@@ -57,7 +58,7 @@ test("G2: the v2 refund row (with tool_digest) gives Python's act hash, display 
   assert.equal("tool_digest" in argumentsObject("refund-agent", "s-1", v.act_type, v.tool_args), false);
   assert.equal(actHash(v.act_type, args), v.act_hash);
   assert.equal(displayDigest(args), v.display_digest);
-  const client = new Client({ baseUrl: "http://127.0.0.1:1", credential: "rqc_test_credential", principal: "rqp_" + "0".repeat(32) });
+  const client = new Client({ baseUrl: "http://127.0.0.1:1", credential: TEST_CREDENTIAL, principal: "rqp_" + "0".repeat(32) });
   assert.deepEqual(client.proposeBody(v.act_type, args), b64(v.propose_body_b64));
 });
 

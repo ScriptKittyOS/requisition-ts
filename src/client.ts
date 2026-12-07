@@ -5,11 +5,16 @@
 // encoder), including the lookup and outcome routes behind the same feature detection: 404 route_unknown / 405
 // method_not_allowed mean "this server predates the route", remembered; idempotency_key is sent only after
 // the lookup route answered 200. Every answer is read by the strict JSON reader. The bearer credential is
-// sent only in the Authorization header and never shown (toString, toJSON, util.inspect).
+// sent only in the Authorization header and never shown (toString, toJSON, util.inspect). It is read in the server's form
+// only (credentialWellFormed: rqc_<16 hex>_<64 hex>_<8 hex>, lower-case hex, nothing before or after): a value outside it
+// is refused when the Client is built, by one fixed text (CREDENTIAL_REFUSED) that names the form, never the value.
 
 import { request as httpRequest, type IncomingMessage } from "node:http";
+import { X509Certificate } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { request as httpsRequest } from "node:https";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
+import { createSecureContext, rootCertificates } from "node:tls";
 import { ACT_HASH_ALG, actHash, encode } from "./canonical.ts";
 import { parseBounded } from "./json.ts";
 import { isPlainObject } from "./util.ts";
@@ -63,27 +68,37 @@ export function parseInstant(value: unknown): Date | null {
   return Number.isNaN(d.getTime()) || instant(d) !== value ? null : d;
 }
 
-function v4Private(ip: string): { loopback: boolean; private: boolean } {
-  const [a, b] = ip.split(".").map(Number);
-  return { loopback: a === 127, private: a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) };
-}
+/** Plain http may go here always: the name `localhost` and these loopback networks. */
+export const PLAINTEXT_LOOPBACK = ["127.0.0.0/8", "::1/128"] as const;
+/** ... and, with the private opt-in, to an IP literal in one of these: RFC 1918, IPv4 link-local, unique local
+ * (fc00::/7) and IPv6 link-local. The same list as requisition-aws's client.py (test/vectors/plaintext_hosts_vectors.v1.json,
+ * one file for both). */
+export const PLAINTEXT_PRIVATE = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"] as const;
 
-/** Plain http carries the credential in the clear: only to loopback, or (allowPrivate) a private or
- * link-local IP LITERAL (a name could resolve anywhere). client.py plaintext_allowed. */
+// One BlockList per family: a BlockList matches an IPv4-mapped IPv6 address against its IPv4 networks (measured on
+// Node 22), and a mapped address must match nothing here.
+function blockList(networks: readonly string[], family: 4 | 6): BlockList {
+  const list = new BlockList();
+  for (const net of networks) {
+    const [address, prefix] = net.split("/");
+    if (isIP(address) === family) list.addSubnet(address, Number(prefix), family === 4 ? "ipv4" : "ipv6");
+  }
+  return list;
+}
+const LOOPBACK = { 4: blockList(PLAINTEXT_LOOPBACK, 4), 6: blockList(PLAINTEXT_LOOPBACK, 6) };
+const PRIVATE = { 4: blockList(PLAINTEXT_PRIVATE, 4), 6: blockList(PLAINTEXT_PRIVATE, 6) };
+
+/** Plain http carries the credential in the clear: only to loopback (PLAINTEXT_LOOPBACK), or (allowPrivate) to an IP
+ * LITERAL in PLAINTEXT_PRIVATE (a name could resolve anywhere). Every other address is refused: the unspecified ones,
+ * IPv4-mapped IPv6 (an IPv6 address is matched only against the IPv6 networks), the NAT64 prefixes, and every
+ * documentation, shared, reserved or public range. client.py plaintext_allowed. */
 export function plaintextAllowed(host: string, allowPrivate: boolean): boolean {
   if (host === "localhost") return true;
   const h = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
   const family = isIP(h);
-  if (family === 4) {
-    const k = v4Private(h);
-    return k.loopback || (allowPrivate && k.private);
-  }
-  if (family === 6) {
-    const lower = h.toLowerCase();
-    if (lower === "::1") return true;
-    return allowPrivate && (/^f[cd]/.test(lower) || /^fe[89ab]/.test(lower));
-  }
-  return false;
+  if (family !== 4 && family !== 6) return false;
+  const type = family === 4 ? "ipv4" : "ipv6";
+  return LOOPBACK[family].check(h, type) || (allowPrivate && PRIVATE[family].check(h, type));
 }
 
 /** The most bytes of one answer the client reads, on every route (the error bodies and the key file included) and
@@ -94,6 +109,71 @@ export function plaintextAllowed(host: string, allowPrivate: boolean): boolean {
  * refused unread (RequisitionUnavailable: fail closed); nothing of it is parsed or stored. */
 export const MAX_ANSWER_BYTES = 1024 * 1024;
 
+/** The key-exchange groups an https request offers, in order: the post-quantum hybrids of RFC 10024
+ * first, then P-384. A group this Node's OpenSSL does not know is left out; P-384 is always there. */
+export const TLS_GROUPS = ["X25519MLKEM768", "SecP384r1MLKEM1024", "secp384r1"] as const;
+
+/** The groups of TLS_GROUPS that `knows` (by default: this Node's OpenSSL) accepts, in order. */
+export function tlsGroups(knows: (group: string) => boolean = nodeKnowsGroup): string[] {
+  return TLS_GROUPS.filter((group) => knows(group));
+}
+
+function nodeKnowsGroup(group: string): boolean {
+  try {
+    createSecureContext({ ecdhCurve: group });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let offeredGroups: string | undefined;
+
+/** The trust anchors of an https hop: the PEM certificates of `caFile` (the hop's own named setting) when it is given,
+ * otherwise Node's bundled root store (`tls.rootCertificates`), never the process's default store, which
+ * NODE_EXTRA_CA_CERTS, --use-system-ca, --use-openssl-ca and tls.setDefaultCACertificates change. A `caFile` that cannot
+ * be read, holds no PEM certificate, or holds one that does not parse, throws (the hop refuses to build); text between
+ * the certificates (a bundle's comments) is ignored. */
+export function trustAnchors(caFile?: string): string[] {
+  if (caFile === undefined) return [...rootCertificates];
+  const refuse = () => new Error("caFile (ca_file) must name a readable file of PEM certificates, the hop's trust anchors");
+  let text: string;
+  try {
+    text = readFileSync(caFile, "utf8");
+  } catch {
+    throw refuse();
+  }
+  const pems = text.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? [];
+  if (pems.length === 0) throw refuse();
+  try {
+    for (const pem of pems) new X509Certificate(pem);
+  } catch {
+    throw refuse();
+  }
+  return pems;
+}
+
+export type TlsOptions = { minVersion: "TLSv1.3"; rejectUnauthorized: true; ecdhCurve: string; ca: string[] };
+
+/** The TLS options of every https request of this package (the client's to Requisition, the MCP proxy's to an
+ * upstream): TLS 1.3 only; the certificate and host name are verified whatever NODE_TLS_REJECT_UNAUTHORIZED says; the
+ * groups of tlsGroups(); the trust anchors of trustAnchors(caFile). */
+export function tlsOptions(ca: string[] = [...rootCertificates]): TlsOptions {
+  offeredGroups ??= tlsGroups().join(":");
+  return { minVersion: "TLSv1.3", rejectUnauthorized: true, ecdhCurve: offeredGroups, ca };
+}
+
+// The form Requisition mints a caller credential in (its CallerCredentials) and the only one it reads.
+const CREDENTIAL_FORM = /^rqc_[0-9a-f]{16}_[0-9a-f]{64}_[0-9a-f]{8}$/;
+
+/** True when `value` is a text in the server's caller credential form, whole (no character before or after it). */
+export function credentialWellFormed(value: unknown): value is string {
+  return typeof value === "string" && CREDENTIAL_FORM.test(value);
+}
+
+export const CREDENTIAL_REFUSED = "the caller credential is not in Requisition's form (rqc_<16 hex>_<64 hex>_<8 hex>, lower-case, "
+  + "nothing before or after it: a trailing newline or space included); refused before anything is sent";
+
 export type ClientOptions = {
   baseUrl: string;
   credential: string;
@@ -101,6 +181,9 @@ export type ClientOptions = {
   timeoutMs?: number;
   unixSocket?: string;
   allowPlaintextPrivate?: boolean;
+  /** A file of PEM certificates, the only trust anchors of an https baseUrl (requisition.ca_file). Absent: Node's
+   * bundled root store. */
+  caFile?: string;
 };
 
 export type Json = Record<string, any>;
@@ -113,6 +196,7 @@ export class Client {
   readonly #url: URL;
   readonly #timeoutMs: number;
   readonly #unixSocket: string | undefined;
+  readonly #ca: string[];
 
   constructor(o: ClientOptions) {
     let url: URL;
@@ -127,7 +211,10 @@ export class Client {
         + "REQUISITION_ALLOW_PLAINTEXT_PRIVATE=1): plain http carries the credential");
     }
     if (typeof o.credential !== "string" || !o.credential) throw new Error("a caller credential is required");
+    if (!credentialWellFormed(o.credential)) throw new Error(CREDENTIAL_REFUSED); // names the form, never the value
     if (typeof o.principal !== "string" || !o.principal) throw new Error("a principal id is required");
+    if (o.caFile !== undefined && (typeof o.caFile !== "string" || o.caFile === "")) throw new Error("caFile (ca_file) must name a readable file of PEM certificates, the hop's trust anchors");
+    this.#ca = trustAnchors(o.caFile);
     this.#url = url;
     this.#credential = o.credential;
     this.#timeoutMs = o.timeoutMs ?? 10_000;
@@ -156,11 +243,13 @@ export class Client {
       headers["content-length"] = String(body.length);
     }
     const prefix = this.#url.pathname.replace(/\/+$/, "");
+    const tls = this.#url.protocol === "https:" && !this.#unixSocket;
     const options = {
       method, path: prefix + path, headers, agent: false as const, timeout: this.#timeoutMs,
       ...(this.#unixSocket ? { socketPath: this.#unixSocket } : { hostname: this.#url.hostname.replace(/^\[|\]$/g, ""), port: this.#url.port || undefined }),
+      ...(tls ? tlsOptions(this.#ca) : {}),
     };
-    const send = this.#url.protocol === "https:" && !this.#unixSocket ? httpsRequest : httpRequest;
+    const send = tls ? httpsRequest : httpRequest;
     return new Promise((resolve, reject) => {
       let settled = false;
       const refuse = (error: RequisitionUnavailable) => { if (!settled) { settled = true; reject(error); } };

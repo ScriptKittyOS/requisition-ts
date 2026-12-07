@@ -4,12 +4,13 @@
 // requisition-aws has it (requisition_aws/store.py `admit`, requisition_aws/fence.py): position memory and the approval-keyed spend in
 // ONE transaction, committed before it returns.
 // Engine: node:sqlite, one kv table; WAL + synchronous=FULL, READ BACK after they are set; every mutation in BEGIN
-// IMMEDIATE … COMMIT; the file pre-created 0600 (SQLite gives -wal/-shm the database file's mode) and an existing
-// file with a wider mode refused; a busy writer past busyTimeoutMs, or any engine error, is a StoreError and callers
-// fail closed.
+// IMMEDIATE … COMMIT; the folder this account's alone and the file pre-created 0600 (safefile.ts: SQLite gives -wal/-shm
+// the database file's mode), and a folder another account owns or may write, a link at the store's name, or an existing
+// file of another owner or with a wider mode refused; a busy writer past busyTimeoutMs, or any engine error, is a
+// StoreError and callers fail closed.
 
 import { DatabaseSync } from "node:sqlite";
-import { closeSync, existsSync, mkdirSync, openSync, statSync, constants as FS } from "node:fs";
+import { newOrOwnFile, privateFolder, UnsafeFile } from "./safefile.ts";
 import { dirname, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { createHash } from "node:crypto";
@@ -76,16 +77,15 @@ export class Store {
   constructor(path: string, clock: () => number = () => Date.now() / 1000, o: { busyTimeoutMs?: number } = {}) {
     this.path = resolve(path);
     this.clock = clock;
-    mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 });
-    if (!existsSync(this.path)) {
-      try {
-        closeSync(openSync(this.path, FS.O_CREAT | FS.O_EXCL | FS.O_WRONLY, 0o600));
-      } catch (error: any) {
-        if (error?.code !== "EEXIST") throw new StoreError(`cannot create the store file: ${error?.code ?? error}`);
-      }
+    // the folder and the file are this account's alone (safefile.ts): a folder another account owns or may write, a
+    // link at the name, and a file of another owner, or that others may read or write, are refused (fail closed)
+    try {
+      privateFolder(dirname(this.path));
+      newOrOwnFile(this.path);
+    } catch (error: any) {
+      if (error instanceof UnsafeFile) throw new StoreError(`the store is refused: ${error.message} (fail closed)`);
+      throw new StoreError(`cannot create the store file: ${error?.code ?? error}`);
     }
-    const mode = statSync(this.path).mode & 0o777;
-    if (mode & 0o077) throw new StoreError(`the store file's mode is ${mode.toString(8)}, wider than 600; refused (fail closed)`);
     try {
       this.db = new DatabaseSync(this.path, { timeout: o.busyTimeoutMs ?? 5000 });
       this.db.exec("PRAGMA journal_mode=WAL");

@@ -7,10 +7,15 @@
 // One configured origin: HttpUpstream follows no redirect (a 30x is an error, so the approved call never goes
 // to an origin nobody configured), and no upstream answer is read past MAX_UPSTREAM_ANSWER_BYTES: an HTTP answer (JSON
 // or SSE, counted over the whole response) or one line from the child. Past it the answer is refused unread (the
-// proxy then says the outcome is unknown).
+// proxy then says the outcome is unknown). An https upstream takes the client's TLS options (tlsOptions: TLS 1.3, the
+// certificate verified whatever NODE_TLS_REJECT_UNAUTHORIZED says, the profile's groups) and trusts only its own
+// named CA file or Node's bundled root store; a plain http upstream follows the client's plain http list.
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { MAX_ANSWER_BYTES } from "../client.ts";
+import { request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { Readable } from "node:stream";
+import { MAX_ANSWER_BYTES, plaintextAllowed, tlsOptions, trustAnchors } from "../client.ts";
 import { JsonRefusal, parseStrict } from "../json.ts";
 import { isPlainObject } from "../util.ts";
 import { encodeHeaderValue } from "./headers.ts";
@@ -134,17 +139,69 @@ export class StdioUpstream implements Upstream {
   }
 }
 
+/** What HttpUpstream reads of an answer: the status, a header, the body as a web stream. */
+type Answer = { status: number; headers: { get(name: string): string | null }; body: ReadableStream<Uint8Array> | null };
+
+export type HttpUpstreamOptions = {
+  timeoutMs?: number;
+  headers?: Record<string, string>;
+  /** A file of PEM certificates, the only trust anchors of an https url (upstream.ca_file). Absent: Node's bundled root
+   * store. */
+  caFile?: string;
+  /** Plain http to a private IP literal (requisition.allow_plaintext_private), as the client judges it. */
+  allowPlaintextPrivate?: boolean;
+};
+
 export class HttpUpstream implements Upstream {
-  private readonly url: string;
+  private readonly url: URL;
   private readonly timeoutMs: number;
   private readonly headers: Record<string, string>;
+  private readonly ca: string[];
 
-  constructor(url: string, o: { timeoutMs?: number; headers?: Record<string, string> } = {}) {
+  constructor(url: string, o: HttpUpstreamOptions = {}) {
     const u = new URL(url);
     if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("the upstream URL must be http(s)");
-    this.url = url;
+    if (u.protocol === "http:" && !plaintextAllowed(u.hostname, !!o.allowPlaintextPrivate)) {
+      throw new Error("the upstream URL must be https unless the host is loopback (or a private IP literal with "
+        + "allow_plaintext_private): plain http carries the approved call");
+    }
+    if (o.caFile !== undefined && (typeof o.caFile !== "string" || o.caFile === "")) throw new Error("caFile (ca_file) must name a readable file of PEM certificates, the hop's trust anchors");
+    this.ca = trustAnchors(o.caFile);
+    this.url = u;
     this.timeoutMs = o.timeoutMs ?? 30_000;
+    // a value fetch would refuse (NUL, CR, LF) is refused here, naming the header: fetch's own refusal carries the value
+    for (const [name, value] of Object.entries(o.headers ?? {})) {
+      if (typeof value !== "string" || /[\0\r\n]/.test(value)) throw new Error(`the upstream header ${JSON.stringify(name)} has a value that cannot be sent (NUL, CR or LF); refused`);
+    }
     this.headers = o.headers ?? {};
+  }
+
+  /** One POST to the configured URL, over node:http or node:https with tlsOptions(); a redirect status is refused (it
+   * is never followed), and the body is handed on as a web stream for the bounded readers. */
+  private post(headers: Record<string, string>, body: string, signal: AbortSignal): Promise<Answer> {
+    const tls = this.url.protocol === "https:";
+    const options = {
+      method: "POST", path: this.url.pathname + this.url.search, headers: { ...headers, "content-length": String(Buffer.byteLength(body)) },
+      hostname: this.url.hostname.replace(/^\[|\]$/g, ""), port: this.url.port || undefined, agent: false as const, signal,
+      ...(tls ? tlsOptions(this.ca) : {}),
+    };
+    const send = tls ? httpsRequest : httpRequest;
+    return new Promise((resolve, reject) => {
+      const req = send(options, (res: IncomingMessage) => {
+        const status = res.statusCode ?? 0;
+        if ([301, 302, 303, 307, 308].includes(status)) {
+          res.destroy();
+          return reject(new Error(`the upstream answered a redirect (HTTP ${status}); not followed`));
+        }
+        const header = (name: string) => {
+          const v = res.headers[name.toLowerCase()];
+          return v === undefined ? null : Array.isArray(v) ? v.join(", ") : v;
+        };
+        resolve({ status, headers: { get: header }, body: Readable.toWeb(res) as ReadableStream<Uint8Array> });
+      });
+      req.on("error", reject);
+      req.end(body);
+    });
   }
 
   async request(msg: Json, o: { timeoutMs?: number; headers?: Record<string, string> } = {}): Promise<Json | null> {
@@ -158,8 +215,8 @@ export class HttpUpstream implements Upstream {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), o.timeoutMs ?? this.timeoutMs);
     try {
-      // redirect "error": a 30x is refused (a TypeError), never followed to another origin
-      const res = await fetch(this.url, { method: "POST", headers, body: JSON.stringify(msg), signal: controller.signal, redirect: "error" });
+      // a 30x is refused (post), never followed to another origin
+      const res = await this.post(headers, JSON.stringify(msg), controller.signal);
       if (!("id" in msg)) { res.body?.cancel().catch(() => {}); return null; }
       const declared = Number(res.headers.get("content-length") ?? NaN);
       if (Number.isFinite(declared) && declared > MAX_UPSTREAM_ANSWER_BYTES) { res.body?.cancel().catch(() => {}); throw tooLarge(); }
@@ -174,7 +231,7 @@ export class HttpUpstream implements Upstream {
   }
 
   /** The body, read up to MAX_UPSTREAM_ANSWER_BYTES; past it the read is cancelled and refused. */
-  private static async readBounded(res: Response): Promise<Buffer> {
+  private static async readBounded(res: Answer): Promise<Buffer> {
     if (!res.body) return Buffer.alloc(0);
     const reader = res.body.getReader();
     const chunks: Uint8Array[] = [];
@@ -188,7 +245,7 @@ export class HttpUpstream implements Upstream {
     }
   }
 
-  private async readSse(res: Response, id: unknown): Promise<Json> {
+  private async readSse(res: Answer, id: unknown): Promise<Json> {
     if (!res.body) throw new Error("an SSE answer without a body");
     const decoder = new TextDecoder();
     let buffer = "";

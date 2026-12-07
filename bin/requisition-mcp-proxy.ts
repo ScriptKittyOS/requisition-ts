@@ -106,14 +106,14 @@ try {
   const r = d.requisition;
   const credential = readFileSync(r.credentialFile, "utf8").trim();
   const client = new Client({ baseUrl: r.url, credential, principal: r.principal,
-    unixSocket: settings.unixSocket, allowPlaintextPrivate: settings.allowPlaintextPrivate });
+    unixSocket: settings.unixSocket, allowPlaintextPrivate: settings.allowPlaintextPrivate, caFile: settings.caFile });
   const keys = keysFromConfig(cfg.requisition); // keys_file (checked above), accept_signers, keys_max_age_seconds: the readers in src/config.ts
   const store = new Store(d.store);
   const gate = new Gate(client, store, { approvalBaseUrl: r.approvalBaseUrl, keys, requirePq: settings.requirePq, allowClassicalOnly: settings.allowClassicalOnly });
   const registry = ToolRegistry.fromSeed(d.seed, d.tools);
   const upstream = up.kind === "stdio"
     ? new StdioUpstream(up.command, up.args, { env: up.env, passEnv: up.passEnv, withhold: [credential] })
-    : new HttpUpstream(up.url);
+    : new HttpUpstream(up.url, { caFile: up.caFile, allowPlaintextPrivate: settings.allowPlaintextPrivate });
   const proxy = new McpProxy({ gate, registry, upstream, proxyId: identity.proxyId, agentName: d.agent, session: d.session,
     onEvent: (kind, d) => log(`${kind} ${d.request_id ?? d.statement_id ?? ""}`.trim()) });
   built = { proxy, store, upstream, cfg, callerId: identity.callerId, http };

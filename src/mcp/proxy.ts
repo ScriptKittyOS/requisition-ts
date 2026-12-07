@@ -498,7 +498,7 @@ export class McpProxy {
     this.event("decision", { ...facts, code: decision.code, replayed: decision.replayed });
     if (!decision.allowed) {
       return McpProxy.error(`signed deny ${decision.code}; the tool did not run`,
-        { ...meta, decision: decision.decision, ...(decision.response.cosignature ? { cosignature: decision.response.cosignature } : {}) });
+        { ...meta, decision: decision.decision, ...(decision.cosignature ? { cosignature: decision.cosignature } : {}) });
     }
     if (!decision.signatureChecked) return McpProxy.error("the allow's signature was not checked here; the tool did not run", meta);
     if (decision.released !== true) return McpProxy.error("the allow is not released to this proxy (not the first answer of its nonce claim, and no release held here); the tool did not run", { ...meta, code: "release_unreadable" });

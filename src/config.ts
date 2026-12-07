@@ -125,6 +125,8 @@ export type ProxySettings = {
   allowClassicalOnly: boolean;
   allowPlaintextPrivate: boolean;
   unixSocket: string | undefined;
+  /** requisition.ca_file: the only trust anchors of an https requisition.url (absent: Node's bundled root store). */
+  caFile: string | undefined;
 };
 
 /** The `requisition` section's switches and paths, read before anything is built. */
@@ -135,6 +137,7 @@ export function proxySettings(cfg: unknown): ProxySettings {
     allowClassicalOnly: configSwitch(r, "requisition", "allow_classical_only", false),
     allowPlaintextPrivate: configSwitch(r, "requisition", "allow_plaintext_private", false),
     unixSocket: configPath(r, "requisition", "unix_socket"),
+    caFile: configPath(r, "requisition", "ca_file"),
   };
 }
 
@@ -183,7 +186,7 @@ const PLAIN_SAYS = "; https unless the host is loopback (or a private IP literal
 
 export type UpstreamSettings =
   | { kind: "stdio"; command: string; args: string[]; passEnv: string[]; env: Record<string, string> }
-  | { kind: "http"; url: string };
+  | { kind: "http"; url: string; caFile?: string };
 
 /** The `upstream` section: exactly {command, args?, env?, pass_env?} for a child process (command a string that is not
  * blank, args a list of strings, pass_env a list of variable names, env an object of variable names to strings) or
@@ -192,10 +195,12 @@ export type UpstreamSettings =
 export function upstreamSettings(cfg: unknown, o: { allowPlaintextPrivate?: boolean } = {}): UpstreamSettings {
   const u = section(section(cfg, "the configuration").upstream, "upstream");
   const keys = Object.keys(u);
-  const shape = "{command, args?, env?, pass_env?} for a child process, or {url} for Streamable HTTP, with no other member";
+  const shape = "{command, args?, env?, pass_env?} for a child process, or {url, ca_file?} for Streamable HTTP, with no other member";
   if ("url" in u) {
-    if (keys.length !== 1) throw refuse("upstream", shape);
-    return { kind: "http", url: configUrl(u.url, "upstream.url", (h) => plaintextAllowed(h, !!o.allowPlaintextPrivate), PLAIN_SAYS) };
+    if (!keys.every((k) => ["url", "ca_file"].includes(k))) throw refuse("upstream", shape);
+    const url = configUrl(u.url, "upstream.url", (h) => plaintextAllowed(h, !!o.allowPlaintextPrivate), PLAIN_SAYS);
+    const caFile = configPath(u, "upstream", "ca_file");
+    return caFile === undefined ? { kind: "http", url } : { kind: "http", url, caFile };
   }
   if (!("command" in u) || !keys.every((k) => ["command", "args", "env", "pass_env"].includes(k))) throw refuse("upstream", shape);
   const command = configText(u, "upstream", "command");
@@ -255,9 +260,9 @@ export function deploymentSettings(cfg: unknown, o: { allowPlaintextPrivate?: bo
 export const MEMBERS = {
   top: ["requisition", "store", "allow_single_instance_store", "seed", "tools", "agent", "session", "proxy_id", "caller_id", "upstream", "http"],
   requisition: ["url", "credential_file", "principal", "keys_file", "approval_base_url", "require_pq", "allow_classical_only", "accept_signers",
-    "keys_max_age_seconds", "unix_socket", "allow_plaintext_private"],
+    "keys_max_age_seconds", "unix_socket", "allow_plaintext_private", "ca_file"],
   http: ["tokens_file", "allowed_origins", "path"],
-  upstream: ["command", "args", "env", "pass_env", "url"],
+  upstream: ["command", "args", "env", "pass_env", "url", "ca_file"],
   toolEntry: ["act_type", "tool_digest"],
 } as const;
 
@@ -274,7 +279,7 @@ export function knownMembers(cfg: unknown): void {
     if (v === null || typeof v !== "object" || Array.isArray(v)) continue; // its own reader refuses a section that is not an object
     const k = unknown(v as Section, MEMBERS[sec]);
     if (k === undefined) continue;
-    if (sec === "upstream") throw refuse("upstream", `{command, args?, env?, pass_env?} or {url}; ${JSON.stringify(k)} is not a member this command reads`);
+    if (sec === "upstream") throw refuse("upstream", `{command, args?, env?, pass_env?} or {url, ca_file?}; ${JSON.stringify(k)} is not a member this command reads`);
     throw say(`${sec}.${k}`);
   }
   const tools = top.tools;

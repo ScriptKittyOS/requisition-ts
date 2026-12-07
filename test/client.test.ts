@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, RequisitionRefused, RequisitionUnavailable, plaintextAllowed, instant, parseInstant } from "../src/client.ts";
 import * as copy from "./support/canonical-copy.ts";
-import { FakeRequisition } from "./support/fake-requisition.ts";
+import { FakeRequisition, TEST_CREDENTIAL } from "./support/fake-requisition.ts";
 import { ACT_TYPE, Clock, argumentsObject, refundArgs } from "./support/clock.ts";
 
 let fake: FakeRequisition;
@@ -56,7 +56,7 @@ test("a 4xx {error} is RequisitionRefused with the code; a 5xx and a dropped con
 });
 
 test("an unreachable server is RequisitionUnavailable", async () => {
-  const dead = new Client({ baseUrl: "http://127.0.0.1:9", credential: "x", principal: "p", timeoutMs: 500 });
+  const dead = new Client({ baseUrl: "http://127.0.0.1:9", credential: TEST_CREDENTIAL, principal: "p", timeoutMs: 500 });
   await assert.rejects(dead.propose(ACT_TYPE, args), RequisitionUnavailable);
 });
 
@@ -86,16 +86,16 @@ test("getRequest refuses a non-UUID before sending; execute refuses a bad nonce 
 });
 
 test("plain http only to loopback, or a private IP literal when allowed; names never", () => {
-  assert.throws(() => new Client({ baseUrl: "http://requisition.example", credential: "x", principal: "p" }), /https/);
-  assert.throws(() => new Client({ baseUrl: "http://10.0.0.5", credential: "x", principal: "p" }), /https/);
-  new Client({ baseUrl: "http://10.0.0.5", credential: "x", principal: "p", allowPlaintextPrivate: true });
-  new Client({ baseUrl: "https://requisition.example", credential: "x", principal: "p" });
+  assert.throws(() => new Client({ baseUrl: "http://requisition.example", credential: TEST_CREDENTIAL, principal: "p" }), /https/);
+  assert.throws(() => new Client({ baseUrl: "http://10.0.0.5", credential: TEST_CREDENTIAL, principal: "p" }), /https/);
+  new Client({ baseUrl: "http://10.0.0.5", credential: TEST_CREDENTIAL, principal: "p", allowPlaintextPrivate: true });
+  new Client({ baseUrl: "https://requisition.example", credential: TEST_CREDENTIAL, principal: "p" });
   assert.equal(plaintextAllowed("localhost", false), true);
   assert.equal(plaintextAllowed("127.0.0.2", false), true);
   assert.equal(plaintextAllowed("::1", false), true);
   assert.equal(plaintextAllowed("8.8.8.8", true), false);
   assert.equal(plaintextAllowed("internal.corp", true), false);
-  assert.throws(() => new Client({ baseUrl: "ftp://x", credential: "x", principal: "p" }), /http/);
+  assert.throws(() => new Client({ baseUrl: "ftp://x", credential: TEST_CREDENTIAL, principal: "p" }), /http/);
   assert.throws(() => new Client({ baseUrl: "https://x", credential: "", principal: "p" }), /credential/);
 });
 
@@ -184,7 +184,7 @@ test("an answer over 1 MiB with no content-length (chunked) is refused once the 
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   try {
     const port = (server.address() as { port: number }).port;
-    const c = new Client({ baseUrl: `http://127.0.0.1:${port}`, credential: "c", principal: "p", timeoutMs: 5000 });
+    const c = new Client({ baseUrl: `http://127.0.0.1:${port}`, credential: TEST_CREDENTIAL, principal: "p", timeoutMs: 5000 });
     await assert.rejects(c.keys(), refusedUnread);
     assert.ok(written < 64 * LIMIT, `the server was not read to its end (${written} bytes written)`);
   } finally {

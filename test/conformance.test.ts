@@ -2,11 +2,13 @@
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
 // The conformance corpus of the offline verifiers (test/vectors/conformance/, a byte copy of the one corpus every
 // Requisition verifier runs; its README says what a row is) through this package's record check: every row of the
-// `record` surface, judged as a caller would. The record file and the arguments are read by parseBounded, the key file
-// by KeyRegistry.fromBytes, and the record by verifyRecord; a file holding {"decision", "cosignature"} is the record
-// with its co-signature. The answer is "pass" (ok true), "refuse" (ok false; its code is the FIRST of `codes`) or
-// "usage" (a reader or verifyRecord threw: nothing was judged; a KeyFileError names its code). A row's answer, and its
-// code where the row names one, must be the row's.
+// `record` surface, judged as a caller would. The arguments are read by parseBounded, the key file by
+// KeyRegistry.fromBytes, and the record file's BYTES by the library's own reader and check, verifyRecordFile: the
+// harness reads no member of the record file, so a library without a rule of the corpus (ONE RECORD, ONE ANSWER:
+// src/verify.ts cosignatureOf) fails its rows. The answer is "pass" (ok true), "refuse" (ok false; its code is the FIRST
+// of `codes`) or "usage" (a reader or verifyRecordFile threw, the file carrying two different co-signatures included:
+// nothing was judged; a KeyFileError names its code). A row's answer, and its code where the row names one, must be the
+// row's.
 //
 // Nothing is judged unless the corpus is the one this release ships: every file matches MANIFEST.sha256, no file is
 // unlisted, and MANIFEST.sha256 itself is the pinned one (a regenerated corpus is a deliberate change of this file).
@@ -19,16 +21,17 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { parseBounded } from "../src/json.ts";
 import { KeyFileError, KeyRegistry } from "../src/keys.ts";
-import { verifyRecord } from "../src/verify.ts";
+import { verifyRecordFile } from "../src/verify.ts";
 import { VECTORS } from "./support/vectors.ts";
 
 const CORPUS = join(VECTORS, "conformance");
-const MANIFEST_SHA256 = "c6ff6de8be3a9340ac0fafddcad25a6032cf7b01f4ee12a6311879508e1d47e5";
+const MANIFEST_SHA256 = "6d5f7a94becdc10e5d19570dedc82fa29a7a7efb61f55301b1aa33cb8602a76c";
 // MANIFEST.sha256 lists cases.json and every file under cases/ (the corpus README); the corpus's other files are pinned here
 const UNLISTED_SHA256: Record<string, string> = {
-  "README.md": "05826edb9125f012626fe5399a96c4d039349b3b4c5ca5f016556b3e047667dc",
-  "tools/build.py": "6b15ec86cba58abad53f22327ad35410a737b0c2db5cef3424f753cdab76f26a",
-  "tools/mldsa87-sign.mjs": "aa20f54b12bc08843a4cfaaaf1f1934876d5639ed44f0a9b509372836cd4435c",
+  "README.md": "ffe0131c8798eade9fbc0aea5778cf95cf16a6da43c79bea30327f757db83f86",
+  "tools/build.py": "a569ff0b4429d4a568a132887d12dd1ae2b4f1f29b85cd3b4de207dc30ab21b8",
+  "tools/mldsa87-sign.mjs": "6ecc192c90770ac196d566f59f2d4e0d4bc7c5014faa829dfecb1068e9dc3fa0",
+  "tools/p384-sign.mjs": "af7eb28875ea5733191f4a1ade326f222138a703005599e7f1c318295f721155",
 };
 const DEFAULT_ACT_TYPE = "payments.refund_send";
 
@@ -83,9 +86,9 @@ function path(row: Row, name: string): string {
 }
 
 function judge(row: Row): Answer {
-  let file: any, args: unknown, keyBytes: Buffer;
+  let recordBytes: Buffer, args: unknown, keyBytes: Buffer;
   try {
-    file = parseBounded(readFileSync(path(row, row.inputs.record!)));
+    recordBytes = readFileSync(path(row, row.inputs.record!));
     args = parseBounded(readFileSync(path(row, "@args")));
     keyBytes = readFileSync(path(row, row.inputs.keys!));
   } catch (error: any) {
@@ -101,16 +104,14 @@ function judge(row: Row): Answer {
     if (error instanceof KeyFileError) return { answer: "usage", code: (error as any).code ?? null, detail: error.message };
     throw error;
   }
-  const wrapped = file !== null && typeof file === "object" && Object.prototype.hasOwnProperty.call(file, "decision");
-  const input = wrapped ? { record: file.decision, cosignature: file.cosignature ?? null } : { record: file, cosignature: null };
-  const o: Parameters<typeof verifyRecord>[1] = { keys, expect: { actType: row.expect_act_type ?? DEFAULT_ACT_TYPE, args } };
+  const o: Parameters<typeof verifyRecordFile>[1] = { keys, expect: { actType: row.expect_act_type ?? DEFAULT_ACT_TYPE, args } };
   if (row.options?.requirePq) o.requirePq = true;
   if (row.options?.allowClassicalOnly) o.allowClassicalOnly = true;
   let res: any;
   try {
-    res = verifyRecord(input, o);
+    res = verifyRecordFile(recordBytes, o);
   } catch (error: any) {
-    return { answer: "usage", code: null, detail: `verifyRecord threw: ${error?.code ?? ""} ${error?.message ?? error}` };
+    return { answer: "usage", code: null, detail: `verifyRecordFile threw: ${error?.code ?? ""} ${error?.message ?? error}` };
   }
   // a lab pass (verifyRecord's lab flag) is named lab_dev_key, the one code of a lab pass
   if (res.ok) return { answer: "pass", code: res.lab ? "lab_dev_key" : null, detail: res.lab ? "ok (lab)" : "ok" };
@@ -144,7 +145,7 @@ const CLASSES = ["C4", "C5", "C7", "C8", "C14", "W", "K", "R", "Q", "D"];
 
 test("every record row of the table is judged here: the record rows' classes are CLASSES, and their rows are all the record rows", () => {
   const rows = recordRows();
-  assert.equal(rows.length, 567);
+  assert.equal(rows.length, 594);
   assert.equal(new Set(rows.map((row) => row.id)).size, rows.length, "a row id twice");
   assert.deepEqual([...new Set(rows.map((row) => row.class))].sort(), [...CLASSES].sort());
   assert.equal(CLASSES.reduce((n, cls) => n + rows.filter((row) => row.class === cls).length, 0), rows.length);
@@ -195,7 +196,7 @@ test("R: one reading rule and one key rule: an integer outside +-(2^53-1), a ret
 
 test("Q: the post-quantum expectation and a stripped co-signature (pq_missing, cosignature_stripped), and the order: a stripped record that fails an earlier check answers that check's code", () => {
   const { ran, wrong } = wrongRows("Q");
-  assert.equal(ran, 51);
+  assert.equal(ran, 78);
   assert.deepEqual(wrong, []);
 });
 
@@ -225,14 +226,20 @@ test("every class of the corpus has one definition in its README", () => {
 });
 
 // COUNTS IN PROSE: every count of the corpus that CHANGELOG.md and README.md state (a count whose line names the
-// conformance corpus: "N cases" is every row, "N `record` rows" the rows of the record surface) is the corpus's own
+// conformance corpus: "N cases" is every row, "N `record` rows" the rows of the record surface) is the corpus's own.
+// Of CHANGELOG.md the newest section alone is read: an entry of a published release stays as it was published
 test("every count of the corpus in CHANGELOG.md and README.md is the count of cases.json", () => {
   const rows = JSON.parse(readFileSync(join(CORPUS, "cases.json"), "utf8")).cases as Array<{ surface: string }>;
   const want: Record<string, number> = { cases: rows.length, record: rows.filter((row) => row.surface === "record").length };
   const found: string[] = [];
   const wrong: string[] = [];
   for (const file of ["CHANGELOG.md", "README.md"]) {
-    const text = readFileSync(join(import.meta.dirname, "..", file), "utf8");
+    let text = readFileSync(join(import.meta.dirname, "..", file), "utf8");
+    if (file === "CHANGELOG.md") {
+      const first = text.indexOf("\n## ");
+      const later = text.indexOf("\n## ", first + 1);
+      if (later !== -1) text = text.slice(0, later);
+    }
     for (const m of text.matchAll(/(\d[\d,]*)\s+(cases|`record`\s+rows)\b/g)) {
       const end = text.indexOf("\n", m.index);
       const line = text.slice(text.lastIndexOf("\n", m.index) + 1, end === -1 ? text.length : end);

@@ -115,6 +115,19 @@ test("pqExpected: the pinned file holds an ML-DSA-87 entry, whatever its signer 
   assert.equal(otherSigner.pqExpected(), true, "an ML-DSA-87 key of another signer: the file still expects post-quantum");
 });
 
+test("pqExpected: a registry built with the constructor that holds an ML-DSA-87 key expects post-quantum, whatever flag it was given", () => {
+  const meta = new Map([["ed_dev", { status: "active", valid_from: "2026-01-01T00:00:00Z", valid_to: null, signer: "dev" }],
+    ["ml_dev", { status: "active", valid_from: "2026-01-01T00:00:00Z", valid_to: null, signer: "dev" }]]);
+  const eds = new Map([["ed_dev", edRaw]]);
+  const mls = new Map([["ml_dev", Buffer.from(ml.publicKey)]]);
+  assert.equal(new KeyRegistry(eds, mls, meta, { acceptSigners: null }).pqExpected(), true);
+  // no construction path leaves the expectation off: holding an ML-DSA-87 key is enough
+  assert.equal(new KeyRegistry(eds, mls, meta, { acceptSigners: null }, new Map(), false).pqExpected(), true);
+  assert.equal(new KeyRegistry(eds, new Map(), meta, { acceptSigners: null }, new Map(), false).pqExpected(), false);
+  // the file's declaration still counts when no ML-DSA-87 key is held (an entry that fails its own form)
+  assert.equal(new KeyRegistry(eds, new Map(), meta, { acceptSigners: null }, new Map(), true).pqExpected(), true);
+});
+
 test("a record that omits its cosign claim is refused by the default Gate when the file pins an ML-DSA-87 key; allowClassicalOnly lifts it", () => {
   const mk = (id: string, algorithm: string, raw: Uint8Array) =>
     ({ key_id: id, algorithm, public_key: Buffer.from(raw).toString("base64"), public_key_fingerprint: sha256(Buffer.from(raw)), status: "active", valid_from: "2026-01-01T00:00:00Z", valid_to: null, signer: "dev" });

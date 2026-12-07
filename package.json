@@ -1,6 +1,6 @@
 {
   "name": "requisition-ts",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "TypeScript SDK and MCP proxy for Requisition's lab /v1 API (byte-compatible with requisition-aws).",
   "license": "Apache-2.0",
   "author": {

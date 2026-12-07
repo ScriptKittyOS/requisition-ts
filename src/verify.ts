@@ -33,8 +33,19 @@
 // signed_payload_unreadable, signed_metadata_missing, displayed_field_mismatch, the key check's reason (registry_missing_key, key_fingerprint_mismatch,
 // key_public_key_malformed, key_not_prime_order, key_file_malformed, the key rule's reasons, key_file_unreadable,
 // signature_malformed, signature_invalid), cosignature_stripped (cosign.status signed and no co-signature: none, or a value
-// that is not a four-field envelope), cosignature_malformed (a co-signature with no canonical bytes or not an
-// envelope), cosignature_invalid, pq_missing, act_hash_mismatch (the record does not bind the expected act).
+// that is not a four-field envelope), cosignature_malformed (a co-signature whose signature has no canonical bytes),
+// cosignature_invalid, pq_missing, act_hash_mismatch (the record does not bind the expected act).
+//
+// ONE RECORD, ONE ANSWER (cosignatureOf; the conformance corpus's class Q, and every Python verifier of these records):
+// the co-signature of a record is the member "cosignature" beside the four fields of the record's own envelope when that
+// member is a four-field envelope itself, else the one given beside the record (verifyRecord's `cosignature`, a /v1
+// answer's member); a value that is not a four-field envelope of text members (null, false, "", [], {}, a partial
+// envelope) is no co-signature, wherever it sits. One inside the envelope and a DIFFERENT one beside it are two: which
+// is meant is not read (CosignatureAmbiguous is thrown: nothing was judged); the same one in both places (sameValue) is
+// one.
+// readRecordFile reads a record file's bytes (the bare record, or the {decision, cosignature} form of a /v1 answer) by
+// the reading rule and this rule; verifyRecordFile is readRecordFile then verifyRecord. The gate (src/gate.ts) reads a
+// /v1 answer by the same function.
 
 import { ACT_HASH_ALG, actHash, displayDigest } from "./canonical.ts";
 import { NumberLexeme, parseBounded } from "./json.ts";
@@ -164,7 +175,39 @@ export function displayedMismatches(record: Record<string, unknown>, signed: Rec
 
 const isEnvelope = (v: unknown): v is Envelope => isPlainObject(v) && ENVELOPE_FIELDS.every((k) => typeof v[k] === "string");
 
-export function verifyRecord(input: { record: Envelope; cosignature?: Envelope | null }, o: { keys: KeyRegistry; requirePq?: boolean; allowClassicalOnly?: boolean; expect?: Expect; at?: string }): VerifyResult {
+/** Two different co-signatures for one record (ONE RECORD, ONE ANSWER, the header): which one is meant is not read. */
+export class CosignatureAmbiguous extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CosignatureAmbiguous";
+  }
+}
+
+/** ONE RECORD, ONE ANSWER (the header): the one co-signature of `record` (whatever it is) given `beside`, the value that
+ *  came beside it; null when there is none. Throws CosignatureAmbiguous for two different ones. */
+export function cosignatureOf(record: unknown, beside: unknown = null): Envelope | null {
+  const inside = isPlainObject(record) && isEnvelope(record.cosignature) ? record.cosignature : null;
+  const other = isEnvelope(beside) ? beside : null;
+  if (inside === null) return other;
+  if (other === null || sameValue(other, inside)) return inside;
+  throw new CosignatureAmbiguous("the record carries a co-signature inside its own four fields and two co-signatures in all: which one is meant is not read");
+}
+
+/** A record file's bytes, read by the reading rule (parseBounded): the bare record, or the {decision, cosignature} form of
+ *  a /v1 answer; its one co-signature by cosignatureOf. Throws what parseBounded throws, and CosignatureAmbiguous. */
+export function readRecordFile(data: Buffer | string): { record: Envelope; cosignature: Envelope | null } {
+  const file: unknown = parseBounded(data);
+  const wrapped = isPlainObject(file) && own(file, "decision");
+  const record = (wrapped ? file.decision : file) as Envelope;
+  return { record, cosignature: cosignatureOf(record, wrapped ? file.cosignature : null) };
+}
+
+/** readRecordFile, then verifyRecord with the same options. */
+export function verifyRecordFile(data: Buffer | string, o: Parameters<typeof verifyRecord>[1]): VerifyResult {
+  return verifyRecord(readRecordFile(data), o);
+}
+
+export function verifyRecord(input: { record: Envelope; cosignature?: unknown }, o: { keys: KeyRegistry; requirePq?: boolean; allowClassicalOnly?: boolean; expect?: Expect; at?: string }): VerifyResult {
   // an option this function does not take is refused, never skipped: a skipped `At` would be a pass with no comparison
   if (Object.keys(o).some((name) => !VERIFY_OPTIONS.has(name))) throw new Error("an option given to verifyRecord is not one it takes (keys, requirePq, allowClassicalOnly, expect, at)");
   // the time is judged as an argument, before anything is checked; it changes no verdict
@@ -183,6 +226,8 @@ export function verifyRecord(input: { record: Envelope; cosignature?: Envelope |
     fail("record_malformed", "record is not a four-field envelope");
     return res;
   }
+  // ONE RECORD, ONE ANSWER (the header): two different co-signatures are not read, before anything is judged
+  const cos = cosignatureOf(record, input.cosignature ?? null);
   // the signed bytes are read by the reading rule (parseBounded) on every key path; a text that holds an unpaired
   // surrogate has no UTF-8 bytes, so it is neither hashed nor verified (Buffer.from would read it as U+FFFD)
   let signed: any = null;
@@ -217,25 +262,21 @@ export function verifyRecord(input: { record: Envelope; cosignature?: Envelope |
   } else res.signature = "ok";
   const primaryPq = o.keys.algorithm(record.key_id) === "mldsa87" && res.signature === "ok";
 
-  // the co-signature rules (gate._cosigned); `met`: an ML-DSA-87 signature over these bytes was checked here
-  const cos = input.cosignature ?? null;
+  // the co-signature rules (gate._cosigned); `met`: an ML-DSA-87 signature over these bytes was checked here. The one
+  // co-signature (`cos`, read above): a value that is not a four-field envelope of text members (null, empty, another
+  // type) is none, so the record that says it is co-signed and carries such a value was stripped
   let met = primaryPq;
   const cosign = isPlainObject(md.cosign) ? md.cosign : null;
   const status: string | null = cosign && typeof cosign.status === "string" ? cosign.status : null;
-  // a co-signature that is not a four-field envelope of text members (null, empty, another type) is none: the record that
-  // says it is co-signed and carries such a value was stripped, as one that carries no member
-  if (status === "signed" && !isEnvelope(cos)) {
-    res.pqWhy = "stripped";
-    fail("cosignature_stripped", "the record says it is co-signed (cosign.status signed) but no co-signature came: stripped");
-  } else if (cos === null) {
-    if (primaryPq) {
+  if (cos === null) {
+    if (status === "signed") {
+      res.pqWhy = "stripped";
+      fail("cosignature_stripped", "the record says it is co-signed (cosign.status signed) but no co-signature came: stripped");
+    } else if (primaryPq) {
       res.pq = "checked";
     } else {
       res.pqWhy = status ?? "none";
     }
-  } else if (!isEnvelope(cos)) {
-    res.pq = "invalid";
-    fail("cosignature_malformed", "the co-signature is not a four-field envelope");
   } else if (cos.signed_payload !== record.signed_payload || cos.receipt_hash !== record.receipt_hash) {
     res.pq = "invalid";
     fail("cosignature_invalid", "the co-signature does not cover the record's own bytes");
@@ -283,7 +324,7 @@ export function verifyRecord(input: { record: Envelope; cosignature?: Envelope |
   if (res.ok) {
     // ONE DEFAULT ACCEPT SET: a lab pass unless A KMS PASS: the record's signed signer is kms and every key file entry that
     // holds a key that signed (the record's, or a co-signature's that verified) says signer kms
-    res.lab = o.keys.isLabRecord(record) || (res.pq === "checked" && !primaryPq && isEnvelope(cos) && o.keys.isLabKey(cos.key_id));
+    res.lab = o.keys.isLabRecord(record) || (res.pq === "checked" && !primaryPq && cos !== null && o.keys.isLabKey(cos.key_id));
     res.notice = PASS_NOTICE;
     res.timeLines = windowLines(res.kind, md, o.at ?? null);
   }

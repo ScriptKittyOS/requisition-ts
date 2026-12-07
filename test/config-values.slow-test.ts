@@ -235,9 +235,9 @@ test("requisition.require_pq that is \"\", 0, \"false\" or null never turns post
   assert.ok(r.started, r.stderr); // absent: on (the fake signs with a dev key only, so a call would be refused)
 });
 
-test("absent, the switches keep the safe defaults: post-quantum on, classical-only and plaintext off", async () => {
+test("absent, the switches keep the safe defaults: post-quantum on, classical-only and plaintext off, no CA file (Node's bundled roots)", async () => {
   const minimal = { requisition: { url: "https://requisition.example", keys_file: "k.json" } };
-  assert.deepEqual(proxySettings(minimal), { requirePq: true, allowClassicalOnly: false, allowPlaintextPrivate: false, unixSocket: undefined });
+  assert.deepEqual(proxySettings(minimal), { requirePq: true, allowClassicalOnly: false, allowPlaintextPrivate: false, unixSocket: undefined, caFile: undefined });
   const cfg = config({ url: "http://10.1.2.3:4000" });
   delete (cfg.requisition as Record<string, unknown>).allow_plaintext_private;
   const r = await run(cfg, "--stdio");

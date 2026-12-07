@@ -1,0 +1,10 @@
+{
+  "name": "requisition-ts-release-checker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The dependencies of the release checker .github/release/verify-release-sums.mjs, installed by the publish job in a folder of their own",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@noble/post-quantum": "0.7.1"
+  }
+}

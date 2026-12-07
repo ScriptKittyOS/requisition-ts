@@ -16,7 +16,7 @@ import { Client } from "../src/client.ts";
 import { Gate, argumentsObject, idempotencyKeyFor, resultDigest } from "../src/gate.ts";
 import { Store, idempotencyKey } from "../src/store.ts";
 import { KeyRegistry } from "../src/keys.ts";
-import { FakeRequisition } from "./support/fake-requisition.ts";
+import { FakeRequisition, TEST_CREDENTIAL } from "./support/fake-requisition.ts";
 import { ACT_TYPE, Clock } from "./support/clock.ts";
 import { load, b64, VECTORS } from "./support/vectors.ts";
 
@@ -24,7 +24,7 @@ const v = load("python/refund-scenario.json");
 const s = v.scenario;
 
 function client(): Client {
-  return new Client({ baseUrl: "http://127.0.0.1:1", credential: "rqc_test_credential", principal: s.principal });
+  return new Client({ baseUrl: "http://127.0.0.1:1", credential: TEST_CREDENTIAL, principal: s.principal });
 }
 
 test("every Python vector file is the one PROVENANCE.md records: its SHA-256, and its meta names the recorded tree", () => {

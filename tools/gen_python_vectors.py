@@ -33,7 +33,7 @@ import subprocess
 import sys
 
 # the git tree of requisition-aws's requisition_aws/ folder (`git rev-parse HEAD:requisition_aws`)
-PINNED_TREE = "addb5b6ca3c7a2e0c8b3ee6137dc6823028f2cc2"
+PINNED_TREE = "4987b7c9b43d88c7e4c231029ce75f99be3fdbb4"
 SEED = 20261110
 
 
@@ -209,7 +209,8 @@ def main(argv):
 
     # --- 5. THE REFUND SCENARIO: every body the Python adapter sends, byte for byte ----------------
     principal = "rqp_" + "0" * 32
-    client = Client("http://127.0.0.1:1", "rqc_test_credential", principal)  # bodies only: nothing is sent
+    # bodies only: nothing is sent; the credential is in the server's form, the only one the client takes
+    client = Client("http://127.0.0.1:1", "rqc_" + "0" * 16 + "_" + "0" * 64 + "_" + "0" * 8, principal)
     act_type = "payments.refund_send"
     act_hash = canonical.act_hash(act_type, good)
     token = "0123456789abcdef"

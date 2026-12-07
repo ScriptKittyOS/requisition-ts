@@ -202,6 +202,32 @@ test("the outcome is reported after the act; never throws; unsupported when the 
   assert.match(await gate.reportOutcome(d, true, "refund sent"), /^not recorded: /);
 });
 
+test("the outcome record's co-signature is read by the one rule: inside the record, beside it, none, or two (not recorded)", async () => {
+  await fake.stop(); rmSync(dir, { recursive: true, force: true });
+  await setup({ newerRoutes: true, cosign: "signed" });
+  const d = await gate.execute(await sanctioned(), args, "key-1");
+  const real = client.reportOutcome.bind(client);
+  const first = await real(d.statementId, d.decision.receipt_hash, "succeeded", "0".repeat(64));
+  const { record, cosignature: cos } = JSON.parse(JSON.stringify(first));
+  assert.ok(cos && typeof cos.signature === "string");
+  const forged = { ...cos, signature: Buffer.alloc(4627, 1).toString("base64") };
+  const answered = async (answer: unknown) => {
+    (client as any).reportOutcome = async () => answer;
+    try { return await gate.reportOutcome(d, true, "refund sent"); } finally { (client as any).reportOutcome = real; }
+  };
+  const kept = () => JSON.parse(JSON.stringify(gate.outcomeRecords.at(-1)!.cosignature));
+  assert.equal(await answered({ record: { ...record, cosignature: cos } }), "recorded");
+  assert.deepEqual(kept(), cos);
+  assert.equal(await answered({ record: { ...record, cosignature: cos }, cosignature: { ...cos } }), "recorded");
+  assert.deepEqual(kept(), cos);
+  assert.equal(await answered({ record, cosignature: false }), "recorded");
+  assert.equal(gate.outcomeRecords.at(-1)!.cosignature, null);
+  const before = gate.outcomeRecords.length;
+  assert.equal(await answered({ record: { ...record, cosignature: forged }, cosignature: cos }),
+    "not recorded: the answer carries two co-signatures for the outcome record");
+  assert.equal(gate.outcomeRecords.length, before);
+});
+
 test("claim: the first claim of an allow is admitted and persisted; a second claim is refused approval_already_used (F1 checks the approval first)", async () => {
   const s = await sanctioned();
   const d = await gate.execute(s, args, "key-1");

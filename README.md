@@ -25,12 +25,13 @@ licences; they are listed in `THIRD-PARTY.md` and none of them is in the npm pac
 | `src/index.ts` | The public surface. `package.json` exports this file and no other. |
 | `src/canonical.ts` | The canonical encoder (`encode`), the act hash (`actHash`: SHA-384 over the encoded arguments with `act_type` put inside, label `sha384+canonical_payload.v3`), the display digest, and the intake rules (`checkArguments`, `ArgsSchema`). Intake refuses before anything is sent, and never by truncating or rounding. |
 | `src/json.ts` | The strict JSON reader (`parseStrict`): RFC 8259, a duplicate member name refused, a nesting depth limit, and a number that is not a safe integer kept as its text (`NumberLexeme`), so `1.0` is never read as `1`. |
-| `src/client.ts` | The HTTP client (`Client`): propose, read a request, execute, report an outcome, fetch the key file. Plain `http` is refused unless the host is loopback, or a private address that the caller allowed. The credential is sent in the `Authorization` header and is left out of the client's printed forms. |
-| `src/store.ts` | The relying party's store (`Store`): one SQLite file through `node:sqlite`, created with mode 600, every change in a transaction. It holds the open proposals, the exact bytes of each execute call, and the memory of every signed record already read. |
+| `src/client.ts` | The HTTP client (`Client`): propose, read a request, execute, report an outcome, fetch the key file. Plain `http` is refused unless the host is loopback, or a private address that the caller allowed. The credential is read in Requisition's form only (`rqc_<16 hex>_<64 hex>_<8 hex>`, lower-case hex, nothing before or after it: a trailing newline is refused), checked when the client is built (`credentialWellFormed`); it is sent in the `Authorization` header and is left out of the client's printed forms and of the refusal. |
+| `src/store.ts` | The relying party's store (`Store`): one SQLite file through `node:sqlite`, created with mode 600 in a folder of this account that no other account may write, every change in a transaction. It holds the open proposals, the exact bytes of each execute call, and the memory of every signed record already read. |
+| `src/safefile.ts` | The store's folder and file checks (`privateFolder`, `newOrOwnFile`): a folder that is a link, or that another account owns or may write, is refused; the file is created new with mode 600 or opened without following a link, and one of another owner or a wider mode is refused. |
 | `src/gate.ts` | The flow (`Gate`): `propose`, `awaitDecision`, `execute`, `claim`, `reportOutcome`. Every answer from Requisition is checked against what was sent before it is used. A failed check throws, and the caller must not act. |
 | `src/keys.ts` | The pinned key file (`KeyRegistry`) and the key rule: a key's status, its validity window against the record's signed time, and the accepted signers, all checked before the signature. |
-| `src/pq.ts` | ML-DSA-87 verification, for the co-signatures of Requisition's evaluation environment, through `@noble/post-quantum`. The installed packages must hash to a pinned digest, or every verification throws. |
-| `src/verify.ts` | The offline check of one record (`verifyRecord`), described below. |
+| `src/pq.ts` | ML-DSA-87 verification, for the co-signatures of Requisition's evaluation environment, through `@noble/post-quantum`, and the one loader of the noble packages. The installed packages are found as plain folders (a package folder, or the `@noble` folder holding it, that is a symbolic link is refused); every entry of them (each file, `package.json` and any nested `node_modules` included, and any symbolic link inside them by its target) must hash to a pinned digest before any of their code is loaded; the code that then runs is those very bytes, and every import a noble module makes is answered from the hashed tree alone, never by Node's resolution. Otherwise every verification and key load throws `PinnedTreeChanged`. |
+| `src/verify.ts` | The offline check of one record (`verifyRecord`, `verifyRecordFile`) and the one reading of its co-signature (`cosignatureOf`), described below. |
 | `src/registry.ts`, `src/catalog.ts` | The tool to act type registry (`ToolRegistry`) and the digest of a tool's definition. A tool that is not registered is denied. |
 | `src/mcp/` | The MCP proxy (`McpProxy`), its stdio and Streamable HTTP servers (`serveStdio`, `startHttp`) and its upstream clients (`StdioUpstream`, `HttpUpstream`). |
 | `bin/requisition-mcp-proxy.ts` | The proxy's command. |
@@ -38,12 +39,17 @@ licences; they are listed in `THIRD-PARTY.md` and none of them is in the npm pac
 ## Install
 
 ```sh
-npm install --save-exact requisition-ts@0.3.0
+npm install --save-exact requisition-ts@0.4.0
 ```
 
 Node 22.18 or newer is required. The store uses `node:sqlite`, which Node provides. The package has two
 runtime dependencies, each pinned to an exact version: `@noble/curves` 2.4.0 and, for the ML-DSA-87
-signatures of Requisition's evaluation environment, `@noble/post-quantum` 0.7.1.
+signatures of Requisition's evaluation environment, `@noble/post-quantum` 0.7.1. Their packages (with
+`@noble/hashes` and `@noble/ciphers` 2.4.0) must be installed as plain folders under a `node_modules` folder, as npm
+installs them (pnpm: `node-linker=hoisted`): a package folder, or the `@noble` folder, that is a symbolic link is refused
+(`PinnedTreeChanged`). This is a rule of the package, not a gap in the pin: the loader runs only the bytes it
+hashed, so a linked folder would be hashed and loaded as one tree as well; the rule keeps the hashed tree to plain
+folders under `node_modules`.
 
 The npm package carries the compiled JavaScript and its type declarations (`dist/src/`, `dist/bin/`), this
 page, `LICENSE` and `NOTICE`. It is an ES module. The sources, the tests and the test vectors are in the
@@ -131,12 +137,12 @@ The configuration is a JSON file:
 
 | member | meaning |
 |---|---|
-| `requisition` | `url`, `credential_file`, `principal`, `keys_file` (required), `approval_base_url`; optional `require_pq` (`true` or `false`, default `true`), `allow_classical_only` (`true` or `false`, default `false`), `accept_signers` (the signer labels a key may carry: default `["kms"]`; `"any"` lifts it), `keys_max_age_seconds` (a number above zero and at most 86400, default 300: the key file is read again at least that often), `unix_socket` (a path), `allow_plaintext_private` (`true` or `false`, default `false`). |
+| `requisition` | `url`, `credential_file`, `principal`, `keys_file` (required), `approval_base_url`; optional `require_pq` (`true` or `false`, default `true`), `allow_classical_only` (`true` or `false`, default `false`), `accept_signers` (the signer labels a key may carry: default `["kms"]`; `"any"` lifts it), `keys_max_age_seconds` (a number above zero and at most 86400, default 300: the key file is read again at least that often), `unix_socket` (a path), `allow_plaintext_private` (`true` or `false`, default `false`), `ca_file` (a path: a file of PEM certificates, the only trust anchors of an https `url`; absent, Node's bundled root store). |
 | `store` | The path of the proxy's SQLite store. |
 | `allow_single_instance_store` | Required: `true`. The store is one SQLite file on this host, and this package has no store shared between instances. The setting says that exactly one instance of this `proxy_id` runs (or that every instance opens the same store file on one host). Absent, `false` or any other value: the command refuses to start. |
 | `seed`, `tools` | The seed file that describes the registered act types, and the map from tool name to act type. One act type is reached through one tool: two tool names bound to one act type refuse to start, because an approval names the act type, not the tool. |
 | `agent`, `session`, `proxy_id` | Names put into the proposed arguments and into the proxy's idempotency keys. `proxy_id` is required, a string that is not empty or only blanks; it also scopes every caller's proposals. |
-| `upstream` | The MCP server, required: exactly `{command, args, env, pass_env}` for a child process (`args` a list of strings, the last three optional), or exactly `{url}` for Streamable HTTP; no other member. `url` is an absolute http(s) URL with no user name or password, https unless the host is loopback (or a private IP literal with `allow_plaintext_private: true`), as `requisition.url` is judged. The child gets `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and `TMPDIR` from the proxy's environment, the names listed in `pass_env` (a list of variable names), and the values written in `env` (an object of names to strings); nothing else of the proxy's environment. A value that holds the proxy's credential refuses to start. A redirect from `url` is refused, never followed. At most 1 MiB of one answer is read (an HTTP answer, JSON or a whole SSE stream, or one line from the child); a longer answer is refused unread and the proxy says the call's outcome is unknown. |
+| `upstream` | The MCP server, required: exactly `{command, args, env, pass_env}` for a child process (`args` a list of strings, the last three optional), or `{url, ca_file}` for Streamable HTTP (`ca_file` optional); no other member. `url` is an absolute http(s) URL with no user name or password, https unless the host is loopback (or a private IP literal with `allow_plaintext_private: true`), as `requisition.url` is judged. An https `url` gets the TLS of every https request of this package (below), with `ca_file` as its trust anchors when present. The child gets `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and `TMPDIR` from the proxy's environment, the names listed in `pass_env` (a list of variable names), and the values written in `env` (an object of names to strings); nothing else of the proxy's environment. A value that holds the proxy's credential refuses to start. A redirect from `url` is refused, never followed. At most 1 MiB of one answer is read (an HTTP answer, JSON or a whole SSE stream, or one line from the child); a longer answer is refused unread and the proxy says the call's outcome is unknown. |
 | `caller_id` | The caller's name over stdio, a string that is not empty or only blanks (default `local`). Every process started with one configuration is ONE caller under this name and shares its approvals (a second client of the same configuration can use an approval the first asked for). Give each client its own `caller_id`, that is its own configuration. The command names the caller on standard error when it starts over stdio. |
 | `http` | For `--http`: `tokens_file` (a JSON object from the SHA-256, in hex, of a bearer token to a caller name; each caller name once, since two tokens on one name would be one caller sharing its approvals), and optional `allowed_origins` (a list of strings) and `path` (a string starting with `/`, default `/mcp`). |
 
@@ -243,6 +249,11 @@ Send amounts as integers in a minor unit (`amount_minor: 1250`) or as strings.
 
 ## Checking a record offline
 
+Records of version 1 (ML-DSA-87 and ECDSA P-384 signature lines, judged under `--floor nss` or `--floor commercial`)
+and the cutover instant `--pq-required-from` are read by the offline verifier kit's receipt verifier from its release
+0.4.0 (`verifier/verify_receipt.py`); its release 0.3.0 answers usage (exit 2) on a record of version 1. `verifyRecord`
+does not read records of version 1 in release 0.4.0.
+
 `verifyRecord` (in `src/verify.ts`) checks one signed record against a pinned key file. It makes no
 network call.
 
@@ -257,10 +268,21 @@ const result = verifyRecord(
 if (!result.ok) console.error(result.codes, result.failures);
 ```
 
-Read the record file with `parseBounded` (exported; `KeyRegistry` and `verifyRecord` read the key file and the signed
-bytes with it), so that a record is read as every Requisition verifier reads it: no unpaired surrogate in a string or a
-member name, no negative zero written with an exponent and no fraction (`-0e5`), no repeated member name, no integer
-outside +-(2^53-1), nesting at most 64 deep, and a number written with a fraction or an exponent kept as written.
+To check a record FILE, give its bytes to `verifyRecordFile(bytes, options)` (the same options): it reads the file
+with `readRecordFile` and checks it with `verifyRecord`. `readRecordFile` reads the bytes with `parseBounded`
+(exported; `KeyRegistry` and `verifyRecord` read the key file and the signed bytes with it), so that a record is read
+as every Requisition verifier reads it: no unpaired surrogate in a string or a member name, no negative zero written
+with an exponent and no fraction (`-0e5`), no repeated member name, no integer outside +-(2^53-1), nesting at most 64
+deep, and a number written with a fraction or an exponent kept as written. The file is the record itself, or the
+`{"decision": record, "cosignature": ...}` form of a `/v1` answer.
+
+One record, one answer (`cosignatureOf`, used by `verifyRecord`, `readRecordFile` and the gate alike): a member
+`cosignature` beside the four fields of the record's own envelope is the record's co-signature when it is a
+four-field envelope itself; otherwise the co-signature is the one given beside the record (`verifyRecord`'s
+`cosignature`, the answer's member). A value that is not a four-field envelope of text members (null, `false`, `""`,
+`[]`, `{}`, a partial envelope) is no co-signature, wherever it sits. A co-signature inside the envelope and a
+different one beside it are two: which one is meant is not read, and `verifyRecord` throws `CosignatureAmbiguous`
+(the gate refuses the answer, `RecordInvalid`); the same co-signature in both places is one.
 
 `expect` is an argument: an act that cannot be derived (an empty act type, arguments that are not an object) throws
 before the record is read. Then it checks, and lists every failure in `failures`, each with its code in `codes` (one
@@ -283,8 +305,8 @@ code per failure, in the same order):
   a signature that is not canonical base64 of the algorithm's length, `signature_invalid`);
 - the co-signature rules of Requisition's evaluation environment for ML-DSA-87 (`pq`: `checked`, `absent`
   or `invalid`): a co-signature must cover the record's own bytes, be named by the record's signed
-  `cosign` member and verify under the key file (`cosignature_invalid`; `cosignature_malformed` when it has no
-  canonical bytes), and a record that says it is co-signed and arrives without its co-signature (none, or a value
+  `cosign` member and verify under the key file (`cosignature_invalid`; `cosignature_malformed` when its signature
+  has no canonical bytes), and a record that says it is co-signed and arrives without its co-signature (none, or a value
   that is not a four-field envelope of text members: null, empty, another type) fails as `stripped`
   (`cosignature_stripped`);
 - whether post-quantum is expected and met (`pq_missing`, after any co-signature failure);
@@ -363,6 +385,19 @@ network, no Requisition server and no other repository.
   per-instance stores, a second instance then acts on the same approval, and the tool runs twice. With plain
   http (loopback, or a private address allowed with `allow_plaintext_private`), nothing in this package stands
   against that: keep the connection to Requisition on TLS, or on a path nobody else can write to.
+- **TLS on both https hops.** The client's requests to Requisition and the proxy's requests to an https upstream
+  take one set of TLS options (`tlsOptions()` in `src/client.ts`): TLS 1.3 and no earlier version; the key-exchange groups
+  X25519MLKEM768, SecP384r1MLKEM1024, then secp384r1 (those this Node's OpenSSL knows); the certificate and host name
+  verified even when `NODE_TLS_REJECT_UNAUTHORIZED=0`. The trust anchors are the hop's own `ca_file`
+  (`requisition.ca_file`, `upstream.ca_file`; the SDK's `caFile` option) or else Node's bundled root store
+  (`tls.rootCertificates`). `NODE_EXTRA_CA_CERTS`, `--use-system-ca`, `--use-openssl-ca` and
+  `tls.setDefaultCACertificates` change neither hop's trust: name a private CA with `ca_file`.
+- **Where plain http may go.** Plain http carries the credential (to Requisition) or the approved call (to an
+  upstream) in the clear. It goes only to loopback (`localhost`, 127.0.0.0/8, `::1`) or, with
+  `allow_plaintext_private: true`, to an IP literal in 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16,
+  fc00::/7 or fe80::/10. Every other host is refused: a name other than `localhost`, `0.0.0.0` and `::`, IPv4-mapped
+  IPv6, the NAT64 prefixes, and the shared, documentation, reserved and multicast ranges. requisition-aws reads the
+  same list (`test/vectors/plaintext_hosts_vectors.v1.json`, one file for both).
 - **`Client.execute` is not the gate.** `Client.execute` returns Requisition's answer as received, with no
   signature check and no release check, so code that acts on that answer instead of on `Gate.execute`'s decision
   bypasses the gate.

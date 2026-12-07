@@ -38,7 +38,7 @@ import { NumberLexeme, parseBounded, parseStrict } from "./json.ts";
 import type { KeyRegistry, Envelope } from "./keys.ts";
 import { Store, type Admission } from "./store.ts";
 import { codePointCompare, isPlainObject, sha256hex, sleep } from "./util.ts";
-import { displayedMismatches } from "./verify.ts";
+import { CosignatureAmbiguous, cosignatureOf, displayedMismatches } from "./verify.ts";
 
 export const DECISION_TYPE = "requisition.lab.decision.v0"; // the receipt_type Requisition signs into a decision
 export const STATEMENT_TYPE = "requisition.lab.statement.v0"; // the receipt_type Requisition signs into a statement
@@ -150,6 +150,8 @@ export type Decision = {
   signatureChecked: boolean;
   metadata: Json;
   pqChecked: boolean;
+  /** The decision's one co-signature (ONE RECORD, ONE ANSWER, src/verify.ts cosignatureOf), or null. */
+  cosignature: Envelope | null;
   allowed: boolean;
   /** ONE DEFAULT ACCEPT SET (src/keys.ts): the decision verified under a key (or with a co-signature under a key) that is
    *  not a lab KMS key, its signer accepted beyond the key file's default set: a LAB PASS, never trust. */
@@ -214,6 +216,17 @@ export function resultBytes(result: unknown): Buffer {
 
 export function resultDigest(result: unknown): string {
   return sha256hex(resultBytes(result));
+}
+
+/** ONE RECORD, ONE ANSWER (src/verify.ts cosignatureOf) for a /v1 answer: the one co-signature of `envelope`, the record
+ *  the answer wraps, given the answer's member beside it; two different ones are refused (RecordInvalid). */
+function answerCosignature(answer: Json, envelope: Envelope): Envelope | null {
+  try {
+    return cosignatureOf(envelope, (answer as Record<string, unknown>).cosignature ?? null);
+  } catch (error) {
+    if (error instanceof CosignatureAmbiguous) throw new RecordInvalid(`the answer carries two co-signatures for one record (one inside its four fields, another beside it): which one is meant is not read`);
+    throw error;
+  }
 }
 
 /** gate._signed: the four-field envelope, receipt_hash = sha256(signed_payload), a JSON object with metadata, and no
@@ -382,7 +395,7 @@ export class Gate {
       const statementPq = this.cosigned(answer, envelope, md);
       this.remember(envelope);
       sanction.lab = this.lab(answer, envelope, statementPq);
-      sanction.cosignature = answer.cosignature ?? null;
+      sanction.cosignature = answerCosignature(answer, envelope);
       sanction.statementId = envelope.receipt_hash;
       sanction.statement = envelope;
       sanction.approvalId = typeof md.approval_request_id === "string" ? md.approval_request_id : null;
@@ -492,7 +505,7 @@ export class Gate {
     this.remember(envelope);
     return { verdict: md.verdict, code: md.code ?? null, statementId: md.statement_id, execNotAfter: md.exec_not_after ?? null,
       decision: envelope, response, replayed, releaseId: null, released: false, nonce: md.nonce, signatureChecked: checked, metadata: md,
-      pqChecked, allowed: md.verdict === "allow", lab: checked && this.lab(response, envelope, pqChecked) };
+      pqChecked, cosignature: answerCosignature(response, envelope), allowed: md.verdict === "allow", lab: checked && this.lab(response, envelope, pqChecked) };
   }
 
   /** The outcome record for an allow that was acted on. Never throws: the effect has happened. */
@@ -526,24 +539,30 @@ export class Gate {
     } catch (error: any) {
       return `not recorded: ${error?.code ?? error?.name ?? "Error"}`;
     }
-    this.outcomeRecords.push({ record, cosignature: answer.cosignature ?? null, statement_id: decision.statementId });
+    let cosignature: Envelope | null;
+    try {
+      cosignature = cosignatureOf(record, answer.cosignature ?? null);
+    } catch {
+      return "not recorded: the answer carries two co-signatures for the outcome record";
+    }
+    this.outcomeRecords.push({ record, cosignature, statement_id: decision.statementId });
     return "recorded";
   }
 
   /** gate._cosigned: true when an ML-DSA-87 signature over this record's bytes was checked here. */
   private cosigned(answer: Json, envelope: Envelope, md: Json): boolean {
     const primaryPq = this.keys !== null && this.keys.algorithm(envelope.key_id) === "mldsa87";
-    const cos = answer.cosignature;
+    // ONE RECORD, ONE ANSWER (src/verify.ts cosignatureOf): a value that is not a four-field envelope is none
+    const cos = answerCosignature(answer, envelope);
     const cosign = isPlainObject(md.cosign) ? md.cosign : null;
     const status = cosign ? cosign.status : null;
-    if (cos === undefined || cos === null) {
+    if (cos === null) {
       if (status === "signed") throw new RecordInvalid("the record says it is co-signed (cosign.status signed) but no co-signature came: stripped");
       if (!primaryPq && (this.requirePq || this.pqByPolicy())) {
         throw new RecordInvalid(`no ML-DSA-87 signature: cosign.status is ${status ?? "absent"} (post-quantum required${this.requirePq ? "" : " by the pinned key file: it holds an ML-DSA-87 key"})`);
       }
       return primaryPq;
     }
-    if (!isPlainObject(cos) || !ENVELOPE.every((k) => typeof cos[k] === "string")) throw new RecordInvalid("the co-signature is not a four-field envelope");
     if (cos.signed_payload !== envelope.signed_payload || cos.receipt_hash !== envelope.receipt_hash) throw new RecordInvalid("the co-signature does not cover the record's own bytes");
     if (status !== "signed" || cos.key_id !== cosign?.key_id) throw new RecordInvalid("the co-signature's key_id is not the signed cosign.key_id, or cosign.status is not signed");
     if (this.keys === null) return false;
@@ -556,9 +575,9 @@ export class Gate {
    *  kms. A lab pass is never a trust root. */
   private lab(answer: Json, envelope: Envelope, pqChecked: boolean): boolean {
     if (this.keys === null) return false;
-    const cos = (answer as Record<string, unknown>).cosignature;
-    const cosigned = pqChecked && isPlainObject(cos) && this.keys.algorithm(envelope.key_id) !== "mldsa87";
-    return this.keys.isLabRecord(envelope) || (cosigned && this.keys.isLabKey((cos as Envelope).key_id));
+    const cos = answerCosignature(answer, envelope);
+    const cosigned = pqChecked && cos !== null && this.keys.algorithm(envelope.key_id) !== "mldsa87";
+    return this.keys.isLabRecord(envelope) || (cosigned && this.keys.isLabKey(cos.key_id));
   }
 
   /** THE POST-QUANTUM EXPECTATION of the pinned key file (src/keys.ts), unless allowClassicalOnly. */
