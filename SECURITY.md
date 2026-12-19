@@ -1,14 +1,36 @@
 # Security
 
+## Reporting a vulnerability
+
+Report a suspected vulnerability privately, through GitHub's private vulnerability reporting: open the Security tab of
+this repository and choose "Report a vulnerability". Do not open a public issue for a suspected vulnerability.
+
+Please include:
+
+- the version, or the commit, you used;
+- what you ran;
+- what you expected;
+- what happened.
+
+You get a first answer within 14 days. A fix is released as a new version, and the entry of that version in
+[`CHANGELOG.md`](CHANGELOG.md) names the change. The reporter is credited in that entry unless they ask not to be.
+
+Fixes are made for the newest release only; the newest version is the first heading of [`CHANGELOG.md`](CHANGELOG.md).
+
+Ordinary bugs and questions go to the repository's issues, as [`CONTRIBUTING.md`](CONTRIBUTING.md) describes.
+
 ## Records of version 1
 
 Records of version 1 (ML-DSA-87 and ECDSA P-384 signature lines, judged under `--floor nss` or `--floor commercial`) and
 the cutover instant `--pq-required-from` are read by the offline verifier kit's receipt verifier from its release 0.4.0
 (`verifier/verify_receipt.py` and the Hex package `requisition_receipt_verifier`); its release 0.3.0 answers usage (exit
 2) on a record of version 1. `verifyRecord` and `KeyRegistry` do not read records of version 1 in release 0.4.0.
+From release 0.5.0, `verifyRecord` reads them (options `floor` and `v1Keys`) with the kit's verdict and the kit's codes,
+measured on every case of `test/vectors/record_v1_reader_vectors.v1.json`; no signer set applies to a record of version
+1, so a pass rests on the key file of version 1 you give. `KeyRegistry` and the gate still read version 0 only.
 
-`VERSIONS` maps every published version to the source commit and tree it was made from, and says which are not
-traceable.
+`VERSIONS` maps every version published before this release to the source commit and tree it was made from, and says
+which are not traceable. A tree cannot name its own commit, so this release's own rows are added by the next one.
 
 ## Verify this release
 
@@ -17,20 +39,21 @@ release file listed in `RELEASE-SHA256SUMS` (the npm package file) is published 
 file that was reviewed before the tag. The bill of materials and the attestation bundle are written by the workflow
 when it releases, so they have no reviewed digest: the attestation (step 5) covers the release file and the bill of
 materials. These steps check that, from the outside. Each step names the files it needs; all of them are attached to
-the GitHub release (`https://github.com/ScriptKittyOS/requisition-ts/releases/tag/v0.4.0`). The examples are for 0.4.0.
+the GitHub release (`https://github.com/ScriptKittyOS/requisition-ts/releases/tag/v0.5.0`). The examples are for 0.5.0.
 
 What the release holds:
 
 | File | What it is |
 |---|---|
-| `requisition-ts-0.4.0.tgz` | the release files |
+| `requisition-ts-0.5.0.tgz` | the release files |
 | `RELEASE-SHA256SUMS`, `RELEASE-SHA384SUMS` | the SHA-256 and the SHA-384 of each release file, as reviewed (also in the repository at the tag) |
 | `RELEASE-SHA256SUMS.mldsa87.json`, `RELEASE-SHA384SUMS.mldsa87.json` | the ML-DSA-87 signature of each list by the release key |
 | `RELEASE-KEY-TRANSITION.json`, `RELEASE-KEY-TRANSITION.mldsa87.json` | the statement, signed by the earlier release key, that names the release key (step 8) |
 | `RELEASE-TAG.json`, `RELEASE-TAG.mldsa87.json` | the statement that names the release tag, its commit, its tree and the SHA-384 of its files, and its ML-DSA-87 signature by the release key (step 1) |
-| `RELEASE-KEYS.json` | the release's ML-DSA-87 public keys: the release key, and the earlier key with the status `retired` |
-| `requisition-ts-0.4.0.cdx.json` | the software bill of materials (CycloneDX 1.5) |
-| `v0.4.0.provenance.sigstore.json` | the build provenance attestation (SLSA v1, Sigstore bundle) |
+| `RELEASE-KEYS.json` | the release's ML-DSA-87 public keys: the release key, the earlier key with the status `retired`, and the standby key with the status `standby` |
+| `requisition-ts-0.5.0.cdx.json` | the software bill of materials (CycloneDX 1.5) |
+| `v0.5.0.provenance.sigstore.json` | the build provenance attestation (SLSA v1, Sigstore bundle) |
+| `CHECKERS.sha256` | the manifest of the checker files the publish job ran, with the SHA-256 of each (its own SHA-256 is in the release notes and on the company's domain) |
 | `ALL-ASSETS.sha256` | the SHA-256 of every file attached to the release |
 
 The ML-DSA-87 release key, from 2026-12-03, has this SHA-256 (of its raw 2,592-byte public key):
@@ -40,9 +63,10 @@ The ML-DSA-87 release key, from 2026-12-03, has this SHA-256 (of its raw 2,592-b
 The same value is printed in the notes of each GitHub release (the workflow writes there the value its `release`
 environment holds, outside the repository) and on the profile of the project's GitHub organisation
 (`https://github.com/ScriptKittyOS`). A value read from the same place as the release proves only that the two agree:
-compare the three, or use the value you recorded at an earlier release. `RELEASE-KEYS.json` at the tag lists the
-release keys; `RELEASE-SIGNERS` lists the OpenPGP keys that sign the tags (the classical second line, step 4), and
-the steps below take their fingerprints, obtained the same way, as `OPENPGP_FPRS` (40 hexadecimal digits each).
+compare the three, or use the value you recorded at an earlier release. `RELEASE-KEYS.json` at the tag lists the release
+keys; `RELEASE-SIGNERS` lists the OpenPGP keys that sign the tags, with the status `release`, and the retired one, which
+signs none (the classical second line, step 4), and the steps below take their fingerprints, obtained the same way, as
+`OPENPGP_FPRS` (40 hexadecimal digits each).
 
 The registries' own signatures and attestations (npm, PyPI, Hex) are made with the registries' keys, not with the
 release key: they are not the check to rely on. Steps 1 and 2 are.
@@ -62,14 +86,16 @@ at the default branch.
 
 ### 0. The checker
 
-Steps 1, 2 and the other ML-DSA-87 steps run the checker of the offline verifier kit (`https://github.com/ScriptKittyOS/Requisition-Offline-Verifier`),
-`verifier/verify_release_sums.py` (one standard-library Python file, short enough to read before you run it), with
-the ML-DSA-87 verifier it pins by its SHA-256 (`verifier/vendor/mldsa.py`); step 4 runs its
-`.github/release/verify-tag.sh`. Do not take them from the release you are checking: a release whose checker was
-changed would pass its own check. `<kit>` is a copy you checked at an earlier release, or a new clone of the kit whose
-two files you compare, before you run anything, with the SHA-256 values published outside the release: in the notes of
-the kit's GitHub release (its publish job prints there the SHA-256 of the copies it ran, after checking them against
-the manifest pinned by its release environment) and on the company's domain (above). For this release:
+Steps 1, 2 and the other ML-DSA-87 steps run the checker of the offline verifier kit
+(`https://github.com/ScriptKittyOS/Requisition-Offline-Verifier`), `verifier/verify_release_sums.py` (one
+standard-library Python file, short enough to read before you run it), with the ML-DSA-87 verifier it pins by its
+SHA-256 (`verifier/vendor/mldsa.py`); step 4 runs its `.github/release/verify-tag.sh`. Do not take them from the release
+you are checking: a release whose checker was changed would pass its own check. `<kit>` is a copy you checked at an
+earlier release, or a new clone of the kit whose two files you compare, before you run anything, with the SHA-256 values
+published outside the release: in the notes of the kit's GitHub release (its publish job prints there the SHA-256 of
+`verifier/verify_release_sums.py` and the SHA-256 of the manifest `CHECKERS.sha256`, which lists the SHA-256 of
+`verify-tag.sh`; it has checked both against the manifest pinned by its release environment) and on the company's
+domain, which lists both files (above). For this release:
 
 ```sh
 echo "9e87a5c158e6e3fcc3b6f3c7094244e7127ed57ac5d3fd69036a8fad28f5c1df  <kit>/verifier/verify_release_sums.py" | sha256sum --strict -c
@@ -94,11 +120,11 @@ clone made with `--depth`), in which git would show other objects or another his
 `RELEASE-TAG.json`, `RELEASE-TAG.mldsa87.json` and `RELEASE-KEYS.json` from the release:
 
 ```sh
-git clone https://github.com/ScriptKittyOS/requisition-ts <repo> && git -C <repo> checkout v0.4.0
-test "$(git -C <repo> rev-parse HEAD)" = "$(git -C <repo> rev-parse 'v0.4.0^{commit}')"
+git clone https://github.com/ScriptKittyOS/requisition-ts <repo> && git -C <repo> checkout v0.5.0
+test "$(git -C <repo> rev-parse HEAD)" = "$(git -C <repo> rev-parse 'v0.5.0^{commit}')"
 git -C <repo> status --porcelain --untracked-files=all --ignored | (! grep .)
 python3 -I <kit>/verifier/verify_release_sums.py --mldsa <kit>/verifier/vendor/mldsa.py --keys RELEASE-KEYS.json \
-    --tag-statement RELEASE-TAG.json --tag-signature RELEASE-TAG.mldsa87.json --tag v0.4.0 --repository <repo> \
+    --tag-statement RELEASE-TAG.json --tag-signature RELEASE-TAG.mldsa87.json --tag v0.5.0 --repository <repo> \
     --expect-key e3a5a8901d97f2b6e7f4d8c9d3e56ea2ce254c6bd6415a556b9bfdabd77f98f2
 ```
 
@@ -109,7 +135,7 @@ when there is one. Both rely on the clone's git folder (`.git`) being as `git cl
 index, such as `git update-index --assume-unchanged`, hides an edited file from the third. The last must print
 `PASS: ...` and name the key above; then use the files of that clone. The repository holds the same signature file as a git note on the
 tag object (`git -C <repo> fetch origin refs/notes/release-mldsa87:refs/notes/release-mldsa87`, then
-`git -C <repo> notes --ref=release-mldsa87 show v0.4.0`). git names the commit and its tree by object ids it computes
+`git -C <repo> notes --ref=release-mldsa87 show v0.5.0`). git names the commit and its tree by object ids it computes
 with SHA-1; the statement does not rest on them alone: the tag object is named by the SHA-384 of its content, and the
 files by `tree_sha384`, computed from their bytes as git's objects hold them. A retired or standby key's
 signature on a tag is refused. Offline once cloned.
@@ -130,11 +156,12 @@ python3 -I <kit>/verifier/verify_release_sums.py --mldsa <kit>/verifier/vendor/m
     --expect-key e3a5a8901d97f2b6e7f4d8c9d3e56ea2ce254c6bd6415a556b9bfdabd77f98f2
 ```
 
-Each must print `PASS: ...` and name the key above. Offline (standard library Python and the vendored pure-Python
-ML-DSA verifier, which the script refuses unless its SHA-256 is the pinned one). `--expect-key` is what ties the lists
-to the release key. The statuses in `RELEASE-KEYS.json` (a `retired` key accepted only on the digest lists the file
-names for it, a `standby` or `test` key never) are read from a file that comes with the release: they bind only when
-that file is the one at a tag you checked (step 1), or when the release key is pinned, as here.
+Each must print `PASS: ...` and name the key above. Offline (standard library Python and the vendored pure-Python ML-DSA
+verifier, which the script refuses unless its SHA-256 is the pinned one). `--expect-key` is what ties the lists to the
+release key. The statuses in `RELEASE-KEYS.json` (a `retired` key accepted only on the digest lists the file names for
+it, a `standby` key never, a `test` key only with `--allow-test-keys`, which the release workflow never gives) are read
+from a file that comes with the release: they bind only when that file is the one at a tag you checked (step 1), or when
+the release key is pinned, as here.
 
 ### 3. The digests
 
@@ -150,40 +177,41 @@ Every line must say `OK`. Offline.
 ### 4. The tag's classical signature (OpenPGP)
 
 ```sh
-git clone https://github.com/ScriptKittyOS/requisition-ts && cd requisition-ts && git checkout v0.4.0
-<kit>/.github/release/verify-tag.sh --release-signers "OPENPGP_FPRS" v0.4.0 0.4.0
+git clone https://github.com/ScriptKittyOS/requisition-ts && cd requisition-ts && git checkout v0.5.0
+<kit>/.github/release/verify-tag.sh --release-signers "OPENPGP_FPRS" v0.5.0 0.5.0
 ```
 
-`<kit>` is the copy of step 0, by its full path (the lines run in the clone; `verify-tag.sh` is the same file in the
-kit and in this repository). It must print
-`verify-tag: PASS`: it makes the check the workflow's publish job makes, in a new, empty keyring of its own, into which
-it imports the tag's `RELEASE-SIGNERS.asc` and which it removes when it ends; your own keyring is neither read nor
-changed. Do not import `RELEASE-SIGNERS.asc` into your own keyring: its keys come with the release you are checking,
-and once imported they would be trusted by every later `git verify-tag` and `git verify-commit` on your machine. The
-fingerprints in `OPENPGP_FPRS` are the ones obtained outside the release (above), never read from it. It checks: an annotated tag on the commit checked out, signed by one of the keys `OPENPGP_FPRS` names (one or more,
-separated by spaces; any one of them may sign), and `RELEASE-SIGNERS` at the tag lists exactly those keys, each with
-the status `release`. Offline once cloned. This OpenPGP signature is the classical second line (Ed25519 or ECDSA
-P-384, no post-quantum algorithm); step 1 is the first. A signature by a key that has expired since is accepted when it
-is dated before the expiry; that date is set by the signer. When the tag keys changed at this release,
-`RELEASE-SIGNERS` lists the old keys with the status `retired`, and `RELEASE-SIGNERS-TRANSITION`, signed by one of
-them (the one on its `retired` line), names the new ones; if you trusted the old key, add `--retired-signer` and its fingerprint to the `verify-tag.sh`
-line: it then requires that statement, signed by that key.
+`<kit>` is the copy of step 0, by its full path (the lines run in the clone; `verify-tag.sh` is the same file in the kit
+and in this repository). It must print `verify-tag: PASS`: it makes the check the workflow's publish job makes, in a
+new, empty keyring of its own, into which it imports the tag's `RELEASE-SIGNERS.asc` and which it removes when it ends;
+your own keyring is neither read nor changed. Do not import `RELEASE-SIGNERS.asc` into your own keyring: its keys come
+with the release you are checking, and once imported they would be trusted by every later `git verify-tag` and `git
+verify-commit` on your machine. The fingerprints in `OPENPGP_FPRS` are the ones obtained outside the release (above),
+never read from it. The two hardware keys carry the user id of their holder, not the company's name: the fingerprint is
+what you compare. It checks: an annotated tag on the commit checked out, signed by one of the keys `OPENPGP_FPRS` names
+(one or more, separated by spaces; any one of them may sign), and `RELEASE-SIGNERS` at the tag lists exactly those keys,
+each with the status `release`. Offline once cloned. This OpenPGP signature is the classical second line (Ed25519 or
+ECDSA P-384, no post-quantum algorithm); step 1 is the first. A signature by a key that has expired since is accepted
+when it is dated before the expiry; that date is set by the signer. When the tag keys changed at this release,
+`RELEASE-SIGNERS` lists the old keys with the status `retired`, and `RELEASE-SIGNERS-TRANSITION`, signed by one of them
+(the one on its `retired` line), names the new ones; if you trusted the old key, add `--retired-signer` and its
+fingerprint to the `verify-tag.sh` line: it then requires that statement, signed by that key.
 
 ### 5. The build provenance (GitHub artifact attestation)
 
 The publishing job attests every release file. With the GitHub CLI:
 
 ```sh
-gh attestation verify requisition-ts-0.4.0.tgz --repo ScriptKittyOS/requisition-ts \
+gh attestation verify requisition-ts-0.5.0.tgz --repo ScriptKittyOS/requisition-ts \
     --signer-workflow ScriptKittyOS/requisition-ts/.github/workflows/release.yml \
-    --source-ref refs/tags/v0.4.0 --deny-self-hosted-runners
+    --source-ref refs/tags/v0.5.0 --deny-self-hosted-runners
 ```
 
 This asks GitHub for the attestation. To check it offline, fetch the trusted root once
 (`gh attestation trusted-root > trusted_root.jsonl`) and give the bundle attached to the release:
 
 ```sh
-gh attestation verify requisition-ts-0.4.0.tgz --repo ScriptKittyOS/requisition-ts --bundle v0.4.0.provenance.sigstore.json \
+gh attestation verify requisition-ts-0.5.0.tgz --repo ScriptKittyOS/requisition-ts --bundle v0.5.0.provenance.sigstore.json \
     --custom-trusted-root trusted_root.jsonl --signer-workflow ScriptKittyOS/requisition-ts/.github/workflows/release.yml
 ```
 
@@ -195,9 +223,9 @@ Build Level 2, as GitHub describes its artifact attestations).
 The build is reproducible: the same tag and the pinned tools give the same bytes.
 
 ```sh
-git clone https://github.com/ScriptKittyOS/requisition-ts && cd requisition-ts && git checkout v0.4.0
+git clone https://github.com/ScriptKittyOS/requisition-ts && cd requisition-ts && git checkout v0.5.0
 # node 22.23.2 and npm 12.2.0 on PATH (.github/release/install-node.sh DIR and install-npm.sh DIR install them, by digest)
-.github/release/build.sh v0.4.0 ../rebuilt
+.github/release/build.sh v0.5.0 ../rebuilt
 .github/release/check-sums.sh RELEASE-SHA256SUMS ../rebuilt
 ```
 
@@ -210,16 +238,17 @@ integrity) without their install scripts.
 npm serves the same file. Its digest must be the one in `RELEASE-SHA256SUMS`:
 
 ```sh
-npm pack requisition-ts@0.4.0
+npm pack requisition-ts@0.5.0
 sha256sum --strict -c RELEASE-SHA256SUMS
 ```
 
 The release workflow publishes with npm trusted publishing, so npm records a provenance statement for the version
-(shown on the package's page on npmjs.com). In a project that installs `requisition-ts@0.4.0`, `npm audit
+(shown on the package's page on npmjs.com). In a project that installs `requisition-ts@0.5.0`, `npm audit
 signatures` checks the registry signature and that provenance statement.
+
 ### 8. If you trusted the earlier release key
 
-The earlier ML-DSA-87 release key, SHA-256 `f9f126a107bf1be822f4c5be069ddbd5778b421e25ba4c7619293348c153ec3e`,
+The earlier ML-DSA-87 release key (retired), SHA-256 `f9f126a107bf1be822f4c5be069ddbd5778b421e25ba4c7619293348c153ec3e`,
 signed once a statement naming the release key: `RELEASE-KEY-TRANSITION.json`, attached to the release and in the
 repository at the tag. If you recorded the earlier key, check the statement with it, in the folder of step 2:
 

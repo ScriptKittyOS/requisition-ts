@@ -155,8 +155,62 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
+  # The judge: the workflow is judged here, on a runner of its own that holds no write permission and no secret and
+  # is not given the release environment, before the publish job can start. The publish job needs this job, so a step
+  # planted before the publish job's own check of the checkers is refused by a runner no planted step ran on.
+  # RELEASE_CHECKERS_SHA256 must be a repository variable with the same value as the release environment's.
+  judge:
     needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # the whole history: the tag checks below refuse a shallow clone
+          fetch-depth: 0
+
+      - name: "The checkers: copied out of the checkout, each pinned by the manifest held outside the repository"
+        env:
+          RELEASE_CHECKERS_SHA256: ${{ vars.RELEASE_CHECKERS_SHA256 }}
+        run: |
+          # The workflow runs from the tag, and so do the files it runs: a tag that changes a checker (or the
+          # dependencies the checker loads) would judge itself. So before anything else, the manifest
+          # .github/release/CHECKERS.sha256, which lists every file the steps below run with its SHA-256, is copied
+          # out of the checkout and refused unless its own SHA-256 is the release environment's variable
+          # RELEASE_CHECKERS_SHA256 (set by the owner from the reviewed tree, RELEASING.md section 3; an unset variable
+          # is empty and refused). Each file it lists is then copied out of the checkout (links followed) and checked
+          # there; the steps below run only those copies, $CHECKER, never a file of the checkout.
+          checker="$RUNNER_TEMP/checker"
+          manifest="$RUNNER_TEMP/CHECKERS.sha256"
+          mkdir "$checker"
+          cp --dereference -- .github/release/CHECKERS.sha256 "$manifest"
+          have=$(sha256sum < "$manifest" | cut -d' ' -f1)
+          if [ "$have" != "$RELEASE_CHECKERS_SHA256" ]; then
+            echo "the checkers' manifest has the SHA-256 $have, not RELEASE_CHECKERS_SHA256 ('$RELEASE_CHECKERS_SHA256')" >&2
+            exit 1
+          fi
+          # one '<64 hex>  <relative path>' line per file, no '.' or '..' in a path; the dependencies installed later
+          # (node_modules/) are checked by their own step, after npm installs them
+          if grep -q -v -E '^[0-9a-f]{64}  [A-Za-z0-9._@+-][A-Za-z0-9._@+/-]*$' "$manifest" ||
+             grep -q -E '(  |/)\.\.?(/|$)' "$manifest"; then
+            echo "the checkers' manifest holds a line that is not '<64 hex>  <relative path>'" >&2
+            exit 1
+          fi
+          grep -v -E '^[0-9a-f]{64}  node_modules/' "$manifest" > "$RUNNER_TEMP/CHECKERS.files"
+          cut -c67- "$RUNNER_TEMP/CHECKERS.files" | xargs cp --dereference --parents -t "$checker" --
+          (cd "$checker" && sha256sum --strict --quiet --check "$RUNNER_TEMP/CHECKERS.files")
+          # the workflow itself, judged by the pinned copy of its checker: before Gate 1 the steps written in the
+          # checker and nothing else; from Gate 1 on only the commands its rules admit (check_workflow.py says which)
+          python3 -I "$checker/.github/release/check_workflow.py" .github/workflows/release.yml
+          echo "CHECKER=$checker" >> "$GITHUB_ENV"
+
+      # the installers run in the runner's temporary folder, not the checkout: no file of the tag is read
+
+  publish:
+    needs: ["build", "judge"]
     runs-on: ubuntu-24.04
     environment:
       name: release
@@ -204,6 +258,9 @@ jobs:
           grep -v -E '^[0-9a-f]{64}  node_modules/' "$manifest" > "$RUNNER_TEMP/CHECKERS.files"
           cut -c67- "$RUNNER_TEMP/CHECKERS.files" | xargs cp --dereference --parents -t "$checker" --
           (cd "$checker" && sha256sum --strict --quiet --check "$RUNNER_TEMP/CHECKERS.files")
+          # the workflow itself, judged by the pinned copy of its checker: before Gate 1 the steps written in the
+          # checker and nothing else; from Gate 1 on only the commands its rules admit (check_workflow.py says which)
+          python3 -I "$checker/.github/release/check_workflow.py" .github/workflows/release.yml
           echo "CHECKER=$checker" >> "$GITHUB_ENV"
 
       # the installers run in the runner's temporary folder, not the checkout: no file of the tag is read
@@ -322,11 +379,17 @@ jobs:
             _release/dist/*
             _release/sbom/*
 
+      # npm reads its configuration (.npmrc) from the folder it runs in and the folders above it: it runs in the
+      # runner's temporary folder, never in the checkout, with the empty user and global configuration files the
+      # checker's dependencies step wrote and the registry named, so no file of the tag decides where the OIDC token
+      # for trusted publishing goes
       - name: Publish to npm (trusted publishing; the reviewed file itself)
+        working-directory: ${{ runner.temp }}
         run: |
-          set -- _release/dist/*.tgz
+          set -- "$GITHUB_WORKSPACE"/_release/dist/*.tgz
           [ "$#" = 1 ] || { echo "expected one package file, found $#" >&2; exit 1; }
-          npm publish "$1" --access public --provenance
+          npm_config_userconfig="$RUNNER_TEMP/npm-userconfig" npm_config_globalconfig="$RUNNER_TEMP/npm-globalconfig" \
+            npm publish "$1" --access public --provenance --registry=https://registry.npmjs.org/
 
       - name: GitHub release
         env:

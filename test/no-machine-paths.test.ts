@@ -46,6 +46,8 @@ const WORKFLOW = new RegExp([
   "\\b[Ll][Aa][Nn]" + "[Dd](?:[Ii][Nn][Gg]|[Ee][Dd])\\b", "\\b[Ss][Ee][Rr]" + "[Ii][Ee][Ss]\\b",
   // the monolith's verifier wording census: tracker ids and finding ids
   "\\b(SC" + "R|RE" + "Q|PLA" + "T)-[0-9]+\\b", "\\b[F" + "C]-[0-9]+\\b",
+  // a numbered round of the work, a shape named after the one who reviewed it, a vector by the specification's own number
+  "\\b[Rr][Oo]" + "[Uu][Nn][Dd][- ][0-9]+\\b", "[Rr][Ee][Vv][Ii][Ee]" + "[Ww][Ee][Rr]'[Ss]", "\\bV-[0-9]+" + "-[0-9]+\\b",
 ].join("|"));
 
 // Text this repository does not author, so the workflow census does not read it (each with its reason). Empty: the
@@ -59,6 +61,15 @@ const SIGNED_LABELS = ["one-person (G" + "-301)"];
 // Anywhere else its reference number is reported like any other: in prose, or quoted with other words.
 const SIGNED_LABEL_QUOTED = new RegExp(SIGNED_LABELS.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
   .map((label) => `(?<=")${label}(?=\\\\?")|(?<=\`)${label}(?=\`)`).join("|"), "g");
+// What the workflow census does not read in a line: the signed label quoted whole (above), and the value of a member
+// "signature" or "public_key" (as JSON writes it, or inside signed bytes with each mark escaped) of base64 characters
+// alone, 64 or more of them: a signature or a key, random bytes, in which a workflow word occurs by chance. It goes by
+// the member that holds random bytes, never by the value's characters alone: a value of the same characters under any
+// other member (a path, a label, an id) is read, and so is a value with any other character, or a shorter one.
+const RANDOM_MEMBERS = ["signature", "public_key"];
+const BASE64_VALUE = `(?<=(?:${RANDOM_MEMBERS.map((name) => `"${name}": ?"|\\\\"${name}\\\\": ?\\\\"`).join("|")}))` +
+  '[A-Za-z0-9+/]{64,}={0,2}(?=\\\\?")';
+const WORKFLOW_DROP = new RegExp(SIGNED_LABEL_QUOTED.source + "|" + BASE64_VALUE, "g");
 
 // A commit id, in any tracked text file (prose, comments, data) or in a file or folder name. The history of this
 // repository and of the repositories it follows is private, so such an id means nothing to a reader. A candidate is 7 to
@@ -86,9 +97,13 @@ const PUBLIC_COMMITS: Record<string, string> = {
   "9000827c": "actions/download-artifact v8.0.2, the release commit of that tag, pinned by .github/workflows/release.yml",
   "949feb24": "actions/setup-node v7.1.0, the release commit of that tag, pinned by .github/workflows/release.yml",
   "1e69f48a": "actions/attest v4.2.2, the release commit of that tag, pinned by .github/workflows/release.yml",
+  "7245906f": "pypa/gh-action-pypi-publish v1.14.3, the release commit of that tag, an action pin the release workflow check allows (.github/release/check_workflow.py)",
   "ee97df44": "this repository's public tag v0.3.0: the commit it names (VERSIONS)",
   "5604da3e": "this repository's public tag v0.3.0: the tag object (VERSIONS)",
   "61f45655": "this repository's public tag v0.3.0: the tree of its commit (VERSIONS)",
+  "4872235e": "this repository's public tag v0.4.0: the commit it names (VERSIONS)",
+  "da47ad02": "this repository's public tag v0.4.0: the tag object (VERSIONS)",
+  "f3776791": "this repository's public tag v0.4.0: the tree of its commit (VERSIONS)",
 };
 const NAMED_NOT_A_COMMIT = /(?:requisition_aws tree: `|"requisition_aws_tree": "|PINNED_TREE = "|[Ss][Hh][Aa]-?256:? )$/;
 const NOT_A_COMMIT_WORDS = new Set(["ed25519"]);
@@ -209,7 +224,7 @@ test("no tracked file names a private working folder", () => {
 });
 
 test("no tracked file speaks the internal workflow", () => {
-  assert.deepEqual(linesMatching(WORKFLOW, (name) => name in WORKFLOW_EXEMPT, SIGNED_LABEL_QUOTED), []);
+  assert.deepEqual(linesMatching(WORKFLOW, (name) => name in WORKFLOW_EXEMPT, WORKFLOW_DROP), []);
 });
 
 test("no tracked file names a private commit", () => {
@@ -285,10 +300,11 @@ test("the census finds each kind: one planted line per pattern is found", () => 
   const planted = [
     "/ho" + "me/someone/x", "/Us" + "ers/someone", ".scra" + "tch-2026-01-01/x", "proj" + "ect-sanction",
     "the coordi" + "nator", "after the owner's" + " go", "owner" + "-run", "delta" + " review", "build" + " review",
-    "review" + "-r2", "fix" + " round 1", "La" + "ne 2a", "la" + "ne3", "PLAN" + ".md", "HAND" + "BACK.md", "OWNER" + "-GOS",
+    "review" + "-r2", "fix" + " ro" + "und 1", "La" + "ne 2a", "la" + "ne3", "PLAN" + ".md", "HAND" + "BACK.md", "OWNER" + "-GOS",
     "RULES" + ".md", "W1" + "-9", "GAP" + "-XYZ-9", "REQ" + "-901", "G" + "-901", "R9" + ".9", "r3" + ": x", "r2" + " (x)",
     "--- " + "r2 ---", "S0" + "0", "LO" + "W 9", "the rul" + "ing", "R-" + "SDK", "SC" + "R-90001 and F" + "-91", "F" + "-91",
     "C" + "-91", "RE" + "Q-902", "PLA" + "T-901", "rs" + "dk-1-2", "rs" + "dk-gate-", "in this lan" + "ding", "Lan" + "ded on main", "the fix ser" + "ies", "/ho" + "me/$USER", "la" + "ne2b", "fake.la" + "ne1b = true", "LA" + "NE3_KEYS", "la" + "ne_4",
+    "(2026-11-29, ro" + "und 2)", "Ro" + "und 3: the raw form", "The ro" + "und-2 review: the forms", "(the ro" + "und-3 case)", "The review" + "er's shape", "vectors V-8" + "-72 to V-8" + "-92",
   ];
   for (const line of planted) {
     const found = HOME_PATH.test(line) || PRIVATE_FOLDER.test(line) || WORKFLOW.test(line);
@@ -374,6 +390,11 @@ const NAME_SEPARATORS = /(?:\\ |%20|[\s_\u2010-\u2015-])+/g;
 const PATH_RUN = /[A-Za-z0-9_.~$@+{}<>/-]+/g;
 const SERVER_COMMAND = new RegExp("\\bmi" + "x requisition\\.[a-z_.]+", "g");
 const KEPT_PATHS: Record<string, string> = {
+  [".gi" + "thub/release/verify_release_sums.py"]: "a file of the offline verifier kit's release workflow, named by this repository's copy of the workflow check",
+  [".gi" + "thub/release/hex-publish.sh"]: "a file of the offline verifier kit's release workflow, named by this repository's copy of the workflow check",
+  ["bi" + "n/vendor/mldsa.py"]: "a file of the offline verifier kit, named by this repository's copy of the workflow check",
+  ["bi" + "n/sh"]: "the system's shell (.github/release/test-release-scripts.sh)",
+  ["too" + "ls/check-kit-archive.py"]: "a program of the offline verifier kit, named by this repository's copy of the release script tests",
   ["bi" + "n/lab-verify"]: "Requisition's lab record checker: requisition-aws and the offline verifier kit publish byte copies of it",
   ["bi" + "n/verify_offline.py"]: "a file of the public requisition-aws repository",
   ["bi" + "n/tsc"]: "the TypeScript compiler's path inside its own package (package-lock.json)",
@@ -627,4 +648,35 @@ test("the stand-alone checks find a planted line of each kind", () => {
     assert.ok(SECRET_SHAPE.test("key = " + value), value);
   }
   for (const value of ["AK" + "IA" + "Q".repeat(15), "task_live_x"]) assert.equal(SECRET_SHAPE.test("key = " + value), false, value);
+});
+
+test("the workflow census does not read inside a quoted base64 value", () => {
+  // a signature or a key in base64 is the value of a member "signature" or "public_key", of base64 characters alone, 64
+  // or more of them: random bytes, in which a workflow word occurs by chance (a reader vector's ML-DSA-87 signature held
+  // "1la" "nE9")
+  const run = "Q".repeat(40) + "1la" + "nE9" + "kaRPg/Hn9VVH3lxiuGlF+" + "x".repeat(10);
+  for (const line of [`"signature": "${run}"`, `\\"signature\\":\\"${run}==\\",\\"k\\":1`, `"public_key": "${run}="`,
+    `{"signature":"${run}"}`]) {
+    assert.ok(WORKFLOW.test(line), line);
+    assert.equal(WORKFLOW.test(line.replace(WORKFLOW_DROP, "")), false, line);
+  }
+  // anything else is read: a shorter value, a value with any other character, the same run unquoted, in prose or
+  // quoted with other words, and the same run as the value of any other member or in a list
+  for (const line of [`"signature": "${run.slice(-50)}"`,
+    `"signature": "${run.replace("Q".repeat(40), "Q".repeat(20) + "-" + "Q".repeat(19))}"`,
+    `"signature": "${run.replace("Q".repeat(40), "Q".repeat(20) + "." + "Q".repeat(19))}"`, `see ${run} here`,
+    `"signature": "${run} and more"`, `"signature": "more ${run}"`, "`" + run + "`", `"${run}"`, `"id": "${run}"`,
+    `["${run}=", "${run}"]`]) {
+    assert.ok(WORKFLOW.test(line.replace(WORKFLOW_DROP, "")), line);
+  }
+});
+
+test("the workflow census reads a workflow word in a long value of base64 characters", () => {
+  // a value of letters, digits, "+" and "/" alone, 64 or more of them, under any member but a signature or a key: a
+  // folder path, a repeated label, a run with a word between "+" signs; each is read
+  for (const line of ['"source": "scratch/requisition/review/' + "HAND" + 'BACK/from/the/work/of/this/team/on/the/day/it/ran"',
+    '"id": "' + ("la" + "ne5").repeat(14) + '"', '"x": "' + "Q".repeat(40) + "+lan" + "ding+" + "Q".repeat(30) + '"']) {
+    assert.ok(/"([^"]*)"$/.exec(line)![1].length >= 64, line);
+    assert.ok(WORKFLOW.test(line.replace(WORKFLOW_DROP, "")), line);
+  }
 });

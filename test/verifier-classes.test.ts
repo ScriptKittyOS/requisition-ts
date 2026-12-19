@@ -165,7 +165,7 @@ test("C7: a co-signature in a non-canonical spelling is cosignature_malformed (g
   bad[10] ^= 1;
   assert.equal((run({ record, cosignature: { ...cosignature, signature: bad.toString("base64") } }) as any).codes[0], "cosignature_invalid");
   // not a four-field envelope beside a record that says it is co-signed: no co-signature, so stripped (the change of
-  // 2026-11-29, round 2; it was cosignature_malformed)
+  // 2026-11-29; it was cosignature_malformed)
   assert.equal((run({ record, cosignature: { signature: "x" } }) as any).codes[0], "cosignature_stripped", "not a four-field envelope");
   assert.equal((run({ record, cosignature: { ...cosignature, receipt_hash: "0".repeat(64) } }) as any).codes[0], "cosignature_invalid");
   assert.equal((run({ record }) as any).codes[0], "cosignature_stripped");

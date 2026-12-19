@@ -10,7 +10,8 @@ export { KeyFileError, KeyRegistry, keyStanding, keysFromConfig, type Envelope }
 export { PinnedTreeChanged } from "./pq.ts";
 export { ToolRegistry } from "./registry.ts";
 export { Store, StoreError, idempotencyKey } from "./store.ts";
-export { CosignatureAmbiguous, PASS_NOTICE, cosignatureOf, readRecordFile, verifyRecord, verifyRecordFile, type VerifyResult } from "./verify.ts";
+export { CosignatureAmbiguous, PASS_NOTICE, RecordFormAmbiguous, cosignatureOf, readRecordFile, verifyRecord, verifyRecordFile, type VerifyOptions, type VerifyResult } from "./verify.ts";
+export { FLOORS, isRecordV1, judgeV1, type V1Verdict } from "./v1.ts";
 export { McpProxy, type Upstream } from "./mcp/proxy.ts";
 export { startHttp } from "./mcp/http.ts";
 export { serveStdio } from "./mcp/stdio.ts";

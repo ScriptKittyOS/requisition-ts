@@ -18,7 +18,7 @@ import { throwsCode } from "./support/assert-code.ts";
 
 const STRICT = { "bin/requisition-mcp-proxy.ts": 3, "src/canonical.ts": 1, "src/gate.ts": 1, "src/mcp/http.ts": 1, "src/mcp/proxy.ts": 1, "src/mcp/stdio.ts": 1,
   "src/mcp/upstream.ts": 3 };
-const BOUNDED = { "src/client.ts": 1, "src/gate.ts": 1, "src/keys.ts": 2, "src/registry.ts": 1, "src/store.ts": 1, "src/verify.ts": 2 };
+const BOUNDED = { "src/client.ts": 1, "src/gate.ts": 1, "src/keys.ts": 2, "src/registry.ts": 1, "src/store.ts": 1, "src/v1.ts": 1, "src/verify.ts": 3 };
 
 function calls(name: string): Record<string, number> {
   const out: Record<string, number> = {};

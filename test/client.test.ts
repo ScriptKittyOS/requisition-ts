@@ -90,7 +90,11 @@ test("plain http only to loopback, or a private IP literal when allowed; names n
   assert.throws(() => new Client({ baseUrl: "http://10.0.0.5", credential: TEST_CREDENTIAL, principal: "p" }), /https/);
   new Client({ baseUrl: "http://10.0.0.5", credential: TEST_CREDENTIAL, principal: "p", allowPlaintextPrivate: true });
   new Client({ baseUrl: "https://requisition.example", credential: TEST_CREDENTIAL, principal: "p" });
-  assert.equal(plaintextAllowed("localhost", false), true);
+  // a name is never loopback, localhost included: it resolves where a resolver or a hosts file says
+  assert.equal(plaintextAllowed("localhost", false), false);
+  assert.equal(plaintextAllowed("localhost", true), false);
+  assert.throws(() => new Client({ baseUrl: "http://localhost:4000", credential: TEST_CREDENTIAL, principal: "p" }), /https/);
+  new Client({ baseUrl: "http://127.0.0.1:4000", credential: TEST_CREDENTIAL, principal: "p" });
   assert.equal(plaintextAllowed("127.0.0.2", false), true);
   assert.equal(plaintextAllowed("::1", false), true);
   assert.equal(plaintextAllowed("8.8.8.8", true), false);

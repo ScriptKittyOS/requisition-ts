@@ -92,7 +92,7 @@ const upstream = (url: string, extra: Record<string, unknown> = {}) => new HttpU
 
 test("the shared plain http list: the same bytes as requisition-aws's, and every case holds", () => {
   const bytes = readFileSync(VECTORS);
-  assert.equal(createHash("sha256").update(bytes).digest("hex"), "1fa1bbb6da411581cf95afafc1fe2ff510b01e166058cf7531c60d5289f6c465");
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), "92c88f9f0a64f9578c14280332aa3a64c675daf184722a99c6b8eb16f468b2d5");
   const cases = JSON.parse(bytes.toString("utf8")).cases as { host: string; plain: boolean; private: boolean }[];
   assert.equal(cases.length, 48);
   const wrong = cases.filter((c) => plaintextAllowed(c.host, false) !== c.plain || plaintextAllowed(c.host, true) !== c.private)

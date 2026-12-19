@@ -21,7 +21,7 @@ const shaped = (text: string): string[] => [...text.matchAll(/`([a-z][a-z0-9]*(?
 const NOT_CODES = new Set([
   // members of a record, an entry or an answer
   "act_hash_alg", "act_type", "exec_not_after", "key_id", "public_key", "public_key_fingerprint", "receipt_hash",
-  "receipt_type", "release_id", "signed_payload", "subject_id", "valid_from", "valid_to",
+  "receipt_type", "release_id", "schema_version", "signed_payload", "subject_id", "valid_from", "valid_to",
   // settings of the proxy's configuration
   "accept_signers", "allow_classical_only", "allow_plaintext_private", "allow_single_instance_store", "allowed_origins",
   "approval_base_url", "ca_file", "caller_id", "credential_file", "keys_file", "keys_max_age_seconds", "pass_env", "proxy_id",

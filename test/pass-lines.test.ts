@@ -52,7 +52,7 @@ const registry = () => KeyRegistry.fromBytes(Buffer.from(JSON.stringify({ entrie
   public_key: edRaw.toString("base64"), public_key_fingerprint: sha256(edRaw), status: "active", valid_from: "2026-01-01T00:00:00Z",
   valid_to: null, signer: "dev", profile: "lab" }] })), { acceptSigners: null });
 const KINDS: Record<string, string> = { decision: "requisition.lab.decision.v0", statement: "requisition.lab.statement.v0", cease: "requisition.lab.decision.v0",
-  grant: "requisition.lab.caller_grant.v0" };
+  grant: "requisition.lab.caller_grant.v0", statement_v1: "requisition.statement.v1" };
 
 // A signed record of the kind, its signed metadata carrying exactly `members` of the window members.
 function build(kind: string, members: Record<string, unknown>) {
@@ -96,6 +96,18 @@ test("only a signed verdict of allow is reported as a decision, and only a recor
   assert.deepEqual(verify(grant, "2026-12-01T00:00:00Z").timeLines, ["No time was compared: this record carries no execution window."]);
 });
 
+test("a statement of record version 1 (its signed receipt_type) reports its window as a lab statement does", () => {
+  let rows = 0;
+  for (const v of doc.vectors) {
+    if (v.kind !== "statement") continue;
+    rows += 1;
+    const res = verify(build("statement_v1", v.metadata), v.at);
+    assert.equal(res.ok, true, v.name);
+    assert.deepEqual(res.timeLines, v.lines, v.name);
+  }
+  assert.ok(rows > 0, "the vector file has statement rows");
+});
+
 test("a time that is not one instant of the accepted form is refused before anything is checked", () => {
   const record = build("decision", byName("allow_no_time").metadata);
   for (const at of [...doc.malformed_at, 1794585468, null, {}, ["2026-11-13T15:57:48Z"]]) {
@@ -109,7 +121,7 @@ test("a time that is not one instant of the accepted form is refused before anyt
 
 test("an option verifyRecord does not take is refused before anything is checked: none is skipped in silence", () => {
   const record = build("decision", byName("allow_no_time").metadata);
-  const refused = /^Error: an option given to verifyRecord is not one it takes \(keys, requirePq, allowClassicalOnly, expect, at\)$/;
+  const refused = /^Error: an option given to verifyRecord is not one it takes \(keys, requirePq, allowClassicalOnly, expect, at, floor, v1Keys\)$/;
   for (const name of doc.unknown_options) {
     assert.throws(() => verifyRecord({ record }, { keys: registry(), [name]: "2026-11-13T15:57:00Z" } as any), refused, name);
     // before anything is checked: a record that would fail is not judged, and a time that is no instant is not reached

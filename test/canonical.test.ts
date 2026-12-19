@@ -170,3 +170,184 @@ test("configured secrets are redacted only when at least 8 characters (redact_co
   assert.equal(c.redactText("short abc", ["abc"]), "short abc");
   assert.equal(c.wouldRedact("plain words"), false);
 });
+
+// --- the secret scan is linear in the length of a string -------------------------------------------
+
+/** `call(make(n))` must not cost time quadratic in `n`: four times the length may cost about four times the time (a
+ * quadratic step costs sixteen times); the bound is a ratio, so a loaded machine does not flake it. */
+function growsLinearly(make: (n: number) => string, call: (text: string) => unknown, small = 20000): void {
+  const best = (n: number): number => {
+    const text = make(n);
+    let min = Infinity;
+    for (let i = 0; i < 2; i++) {
+      const started = process.hrtime.bigint();
+      call(text);
+      min = Math.min(min, Number(process.hrtime.bigint() - started) / 1e9);
+    }
+    return min;
+  };
+  const tSmall = best(small);
+  const tBig = best(small * 4);
+  assert.ok(tBig < 8 * tSmall + 0.1, `time at ${small}: ${tSmall} s, at ${small * 4}: ${tBig} s`);
+}
+
+const GROWTH_INPUTS: Record<string, (n: number) => string> = {
+  "a-run then secret": (n) => "a-".repeat(n / 2) + "secret.",
+  "dashes then secret": (n) => "-".repeat(n) + "secret.",
+  "secret-run": (n) => "secret-".repeat(n / 7),
+  "token-run": (n) => "token-".repeat(n / 6),
+  "Secret-run": (n) => "Secret-".repeat(n / 7),
+  "SECRET-run": (n) => "SECRET-".repeat(n / 7),
+  "secret_run": (n) => "secret_".repeat(n / 7),
+  "a-run": (n) => "a-".repeat(n / 2),
+  "dashes": (n) => "-".repeat(n),
+  "dashes then x": (n) => "-".repeat(n) + "x",
+  "sk- run": (n) => "sk-".repeat(n / 3),
+  "ya29. run": (n) => "ya29.".repeat(n / 5),
+  "xoxb- run": (n) => "xoxb-".repeat(n / 5),
+  "scheme separators": (n) => "x://".repeat(n / 4),
+  "scheme and user": (n) => "a://a:".repeat(n / 6),
+  "scheme and a long user": (n) => "http://" + "a".repeat(n),
+  "scheme and a long password": (n) => "http://u:" + "p".repeat(n),
+  "key begins": (n) => "-----BEGIN RSA KEY-----".repeat(n / 23),
+  "one key begin, long tail": (n) => "-----BEGIN RSA KEY-----" + "x".repeat(n),
+  "bearer and spaces": (n) => "Bearer" + " ".repeat(n),
+  "cookie and spaces": (n) => "cookie" + " ".repeat(n),
+  "cookie quotes": (n) => 'cookie="'.repeat(n / 8),
+  "token assignments": (n) => "token= ".repeat(n / 7),
+  "token and spaces": (n) => "token" + " ".repeat(n),
+  "token and escapes": (n) => 'token="' + "\\a".repeat(n / 2),
+  "legacy assignments": (n) => "token=".repeat(n / 6),
+  "a key that does not fit its run": (n) => "credentialsx=".repeat(n / 13),
+  "a key no start of which is allowed": (n) => "/token:".repeat(n / 7),
+  "short runs then a long value": (n) => "x:".repeat(n / 2),
+  "an unclosed quote": (n) => 'token="\\'.repeat(n / 8),
+  "a long prefix then secret": (n) => "a".repeat(n) + "secret.",
+};
+
+for (const [name, make] of Object.entries(GROWTH_INPUTS)) {
+  test(`the redactor costs time linear in the length of its input (${name})`, () => {
+    growsLinearly(make, (text) => c.redactText(text));
+  });
+}
+
+for (const name of ["dashes", "a-run", "dashes then x", "token-run"]) {
+  test(`the secret scan of a long run is linear (${name})`, () => {
+    growsLinearly(GROWTH_INPUTS[name]!, (text) => c.checkArguments({ reason: text }));
+  });
+}
+
+for (const tail of ["token=abc", " secret", " SECRET"]) {
+  test(`the secret scan of a long run holding a key word is refused linearly (${tail})`, () => {
+    growsLinearly((n) => "-".repeat(n) + tail, (text) =>
+      throwsCode(() => c.checkArguments({ reason: text }), c.IntakeRefusal, "display_value_redactable", "long run", (e) => e.path === "reason"), 50000);
+  });
+}
+
+// A key that ends before its run does must not be taken for a key: tested at lengths where the check that decides it
+// (the end anchor of the credentials alternative) costs a visible amount in a fast regular expression engine.
+for (const name of ["a key that does not fit its run", "credentials followed by more of the run, many of them"]) {
+  test(`a key word that does not end its run costs time linear in the length of the input (${name})`, () => {
+    const make = name.startsWith("a key") ? GROWTH_INPUTS[name]! : (n: number) => "credentials-x=".repeat(n / 14);
+    growsLinearly(make, (text) => c.redactText(text), 50000);
+  });
+}
+
+test("the secret scan keeps its answer for a key with a long prefix", () => {
+  const prefix = "x".repeat(80);
+  assert.equal(c.redactText(prefix + "token=abc"), prefix + "token=[REDACTED]");
+  assert.equal(c.redactText("/" + "a-".repeat(40) + "secret: v"), "/" + "a-".repeat(40) + "secret: [REDACTED]");
+});
+
+test("the linear redactor equals the pattern it replaces on generated strings", () => {
+  const pieces = ["token", "secret", "Password", "api_key", "credentials", "credentials_value", "x", "-", "_", "a1",
+    "=", ":", ": ", " = ", "=>", '"', "'", ",", " ", "/", ":", "[REDACTED]", "Bearer ", "abc", ".", ")", "\\n"];
+  let seed = 20261213;
+  const next = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed % n; };
+  for (let i = 0; i < 40000; i++) {
+    let text = "";
+    for (let k = 1 + next(14); k > 0; k--) text += pieces[next(pieces.length)];
+    const want = text.replace(c.SECRET_ASSIGNMENT, (...args: any[]) => {
+      const g = args[args.length - 1] as { key: string; sep: string };
+      return g.key + g.sep + "[REDACTED]";
+    });
+    assert.equal(c.redactAssignments(text), want, JSON.stringify(text));
+  }
+});
+
+test("the URL userinfo step equals the pattern it replaces on generated strings", () => {
+  const pieces = ["http", "x", "A", "a-", "-", ".", "+", "1", "_", "://", ":", "/", "//", "@", "u", "pw", " ", "\n", "secret",
+    "ftp://", "s3+x://", "user:pass@", "[REDACTED]", ":::", "@@"];
+  let seed = 20261214;
+  const next = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed % n; };
+  for (let i = 0; i < 60000; i++) {
+    let text = "";
+    for (let k = 1 + next(12); k > 0; k--) text += pieces[next(pieces.length)];
+    const want = text.replace(c.URL_USERINFO, (_m, g1: string) => g1 + ":[REDACTED]@");
+    assert.equal(c.redactUrlUserinfo(text), want, JSON.stringify(text));
+  }
+});
+
+test("the key block step equals the pattern it replaces on generated strings", () => {
+  const plain = /-----BEGIN (RSA|OPENSSH|EC|PRIVATE) KEY-----[\s\S]*?-----END (RSA|OPENSSH|EC|PRIVATE) KEY-----/gi;
+  const pieces = ["-----BEGIN RSA KEY-----", "-----END RSA KEY-----", "-----begin ec key-----", "-----END PRIVATE KEY-----",
+    "-----BEGIN DSA KEY-----", "-----end ec key-----", "-----END", "-----", "x", "\n", " ", "BEGIN", "KEY"];
+  let seed = 20261214;
+  const next = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed % n; };
+  for (let i = 0; i < 60000; i++) {
+    let text = "";
+    for (let k = 1 + next(12); k > 0; k--) text += pieces[next(pieces.length)];
+    assert.equal(c.redactKeyBlocks(text), text.replace(plain, "[REDACTED]"), JSON.stringify(text));
+  }
+});
+
+// Requisition's pattern leaves a run that a `.` or `/` follows; this port redacts such a run when it has 65 or more
+// characters (a tightening: more is redacted, never less). A run of 64 or fewer is answered as before.
+for (const length of [64, 65, 69, 70]) {
+  test(`a run of ${length} key characters holding secret, followed by a dot`, () => {
+    const body = length - 6;
+    const runs = ["a".repeat(body) + "secret", "A".repeat(body) + "SECRET", "aB".repeat(body >> 1) + "a".repeat(body % 2) + "secret"];
+    for (const run of runs) {
+      assert.equal(run.length, length);
+      assert.equal(c.redactText(run + ".x"), length >= 65 ? "[REDACTED].x" : run + ".x", run);
+    }
+  });
+}
+
+test("a long run holding secret is redacted in either case", () => {
+  assert.equal(c.redactText("A".repeat(70) + "SECRET"), "[REDACTED]");
+  assert.equal(c.redactText("a".repeat(66) + "secret"), "[REDACTED]");
+  assert.equal(c.redactText("A".repeat(70) + "secret.x"), "[REDACTED].x");
+});
+
+for (const prefix of [33, 40, 64]) {
+  test(`a bare secret with a prefix of ${prefix} characters is redacted`, () => {
+    assert.equal(c.redactText("a".repeat(prefix) + "secret"), "[REDACTED]");
+    assert.equal(c.redactText("A".repeat(prefix) + "SECRET"), "[REDACTED]");
+  });
+}
+
+test("a long key that an assignment follows is cut at its last dash, as the pattern cuts it", () => {
+  assert.equal(c.redactText("ab".repeat(40) + "secret-:v"), "[REDACTED]-:[REDACTED]");
+  assert.equal(c.redactText("A".repeat(70) + "SECRET-x-" + ":v"), "[REDACTED]-:[REDACTED]");
+  assert.equal(c.redactText("A".repeat(70) + "SECRET:v"), "A".repeat(70) + "SECRET:[REDACTED]");
+});
+
+test("what Requisition's bare-secret pattern would redact is not left in the output on generated strings", () => {
+  const old = /(?<![\w./])(?:[a-z0-9_\-]*secret[a-z0-9_\-]*|[A-Z0-9_\-]*SECRET[A-Z0-9_\-]*)(?![\w./])(?!"?\s*(?:=>|:=|[:=])\s*"?\[REDACTED\])/g;
+  const toks = ["secret", "SECRET", "Secret", "token", "password", "api_key", "=", ":", ": ", "=>", '"', " ", "a", "b", "A",
+    "Z", "0", "-", "_", ".", "/", "[REDACTED]", "x-", "-x", "cookie", "\n", ",", "ab".repeat(20), "AB".repeat(20), "a".repeat(30)];
+  let seed = 20261214;
+  const next = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed % n; };
+  for (let i = 0; i < 60000; i++) {
+    let text = "";
+    for (let k = 1 + next(14); k > 0; k--) text += toks[next(toks.length)];
+    const out = c.redactText(text);
+    assert.equal(out.replace(old, "X"), out, JSON.stringify([text, out]));
+  }
+});
+
+test("a long key holding both words is cut at the last dash after the first word", () => {
+  const key = "A".repeat(70) + "SECRET-" + "a".repeat(30) + "secret";
+  assert.equal(c.redactText(key + ":v"), "[REDACTED]-" + "a".repeat(30) + "secret:[REDACTED]");
+});

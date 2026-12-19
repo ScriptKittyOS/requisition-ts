@@ -325,20 +325,87 @@ const SECRET_KEY_WORDS = // the redactor's secret key words
 const AUTH_SCHEMES = "Bearer|Basic|Digest|Negotiate|NTLM|Token|ApiKey|AWS4-HMAC-SHA256"; // :165
 
 const BEARER = new RegExp(`\\bBearer${S}+[A-Za-z0-9+/=._\\-]+`, "gi"); // :169
-const SECRET_ASSIGNMENT = new RegExp( // :188-200
-  `(?<![\\w:/])(?<key>${SECRET_KEY_WORDS})` +
+const SEP_VAL = // the separator and the value of an assignment (the second half of :188-200)
   `(?<sep>(?:">>|")?${S}*(?:=>|:=|[:=])${S}*|"${S}*,${S}*)` +
   `(?<val>(?:(?:${AUTH_SCHEMES})${S}+)?\\[REDACTED\\]|` +
   `<<"(?:[^"\\\\]|\\\\${ANY})*">>|"(?:[^"\\\\]|\\\\${ANY})*"|` +
-  `'(?:[^'\\\\]|\\\\${ANY})*'|(?:${AUTH_SCHEMES})${S}+[^${NS},;&"')\\]}]+|[^${NS},;&"')\\]}]+)`,
-  "gi",
-);
+  `'(?:[^'\\\\]|\\\\${ANY})*'|(?:${AUTH_SCHEMES})${S}+[^${NS},;&"')\\]}]+|[^${NS},;&"')\\]}]+)`;
+export const SECRET_ASSIGNMENT = new RegExp(`(?<![\\w:/])(?<key>${SECRET_KEY_WORDS})` + SEP_VAL, "gi");
+const SECRET_ASSIGNMENT_AT = new RegExp(`(?<![\\w:/])(?<key>${SECRET_KEY_WORDS})` + SEP_VAL, "iy"); // sticky: tried at one place
+const SEP_VAL_AT = new RegExp(SEP_VAL, "iy");
+const KEY_RUN = /[A-Za-z0-9_\-]+/g;
+const KEY_FITS = new RegExp( // a key that ends where its run ends: a key word anywhere in it, or `credentials` at its end
+  "api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|private[_-]?key|client[_-]?secret|secret|password|" +
+    "passwd|pwd|token|authorization|bearer|passphrase|userinfo|cookie" +
+    "|credentials?(?:[_-](?:value|values|data|payload|blob|material))?$", "i");
+
+/** `SECRET_ASSIGNMENT` replaced by key + sep + [REDACTED], in time linear in the length of `data`. A key is a run of
+ * key characters that holds a key word and ends where the separator begins, and may start only where the character
+ * before it is not a word character, `:` or `/`. Whether a key matches does not depend on where in its run it
+ * starts, so the leftmost permitted start of each run decides: it is tried once, and only when the run holds a key
+ * word and the separator and a value follow it. The pattern is Requisition's, unchanged. */
+export function redactAssignments(data: string): string {
+  let out = "";
+  let last = 0;
+  for (const run of data.matchAll(KEY_RUN)) {
+    const at = run.index ?? 0;
+    const end = at + run[0].length;
+    const begin = Math.max(at, last);
+    if (begin >= end) continue;
+    let start = begin;
+    while (start < end && /[\w:/]/.test(start === 0 ? " " : data[start - 1])) start++; // the leftmost permitted start
+    if (start >= end || !KEY_FITS.test(data.slice(start, end))) continue;
+    SEP_VAL_AT.lastIndex = end;
+    if (SEP_VAL_AT.exec(data) === null) continue;
+    SECRET_ASSIGNMENT_AT.lastIndex = start;
+    const found = SECRET_ASSIGNMENT_AT.exec(data);
+    if (found === null) continue;
+    const groups = found.groups as { key: string; sep: string };
+    out += data.slice(last, found.index) + groups.key + groups.sep + REDACTED;
+    last = found.index + found[0].length;
+  }
+  return out + data.slice(last);
+}
+
 const LEGACY_ASSIGNMENT = new RegExp(`(api[_-]?key|token|secret|password)=([^${NS}&]+)`, "gi"); // :209
-const URL_USERINFO = new RegExp(`\\b([a-z][a-z0-9+.\\-]*://[^/${NS}:@]+):([^@${NS}/]+)@`, "gi"); // :214
+export const URL_USERINFO = new RegExp(`\\b([a-z][a-z0-9+.\\-]*://[^/${NS}:@]+):([^@${NS}/]+)@`, "gi"); // :214
+const URL_USERINFO_AT = new RegExp(`\\b([a-z][a-z0-9+.\\-]*://[^/${NS}:@]+):([^@${NS}/]+)@`, "iy"); // sticky: tried at one place
+const isLetter = (ch: number): boolean => (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122);
+const isWordChar = (ch: number): boolean => isLetter(ch) || (ch >= 48 && ch <= 57) || ch === 95;
+const isSchemeChar = (ch: number): boolean => isLetter(ch) || (ch >= 48 && ch <= 57) || ch === 43 || ch === 46 || ch === 45;
+
+/** `URL_USERINFO` replaced by scheme-and-host + `:[REDACTED]@`, in time linear in the length of `data`. A match starts
+ * at the leftmost letter of the scheme run that ends at a `://` and has no word character before it (the run's other
+ * starts match or fail exactly as that one does), so each `://` is tried once, at that start. The pattern is
+ * Requisition's, unchanged. */
+export function redactUrlUserinfo(data: string): string {
+  let out = "";
+  let last = 0;
+  let at = data.indexOf("://");
+  while (at !== -1) {
+    let begin = at;
+    while (begin > last && isSchemeChar(data.charCodeAt(begin - 1))) begin--;
+    let start = begin;
+    while (start < at && !(isLetter(data.charCodeAt(start)) && (start === 0 || !isWordChar(data.charCodeAt(start - 1))))) start++;
+    let found: RegExpExecArray | null = null;
+    if (start < at) {
+      URL_USERINFO_AT.lastIndex = start;
+      found = URL_USERINFO_AT.exec(data);
+    }
+    if (found === null) {
+      at = data.indexOf("://", at + 3);
+      continue;
+    }
+    out += data.slice(last, found.index) + found[1] + ":[REDACTED]@";
+    last = found.index + found[0].length;
+    at = data.indexOf("://", last);
+  }
+  return out + data.slice(last);
+}
 const COOKIE = new RegExp( // :218
   `\\b((?:set[_-]?)?cookie)("?${S}*(?:=>|:=|[:=])${S}*)("(?:[^"\\\\]|\\\\${ANY})*"|[^\\r\\n"}\\],]+)`, "gi");
 const BARE_SECRET = new RegExp( // :224 (no /i)
-  `(?<![\\w./])(?:[a-z0-9_\\-]*secret[a-z0-9_\\-]*|[A-Z0-9_\\-]*SECRET[A-Z0-9_\\-]*)` +
+  `(?<![\\w./])(?:[a-z0-9_\\-]{0,64}secret[a-z0-9_\\-]*|[A-Z0-9_\\-]{0,64}SECRET[A-Z0-9_\\-]*)` +
   `(?![\\w./])(?!"?${S}*(?:=>|:=|[:=])${S}*"?\\[REDACTED\\])`, "g");
 const SHAPES = [ // :230-244
   /sk_(live|test)_[A-Za-z0-9._\-]+/gi,
@@ -353,8 +420,28 @@ const SHAPES = [ // :230-244
   /xox[baprs]-[A-Za-z0-9._\-]+/gi,
   /gh[pousr]_[A-Za-z0-9_]+/gi,
   /AIza[0-9A-Za-z_\-]{20,}/g,
-  /-----BEGIN (RSA|OPENSSH|EC|PRIVATE) KEY-----[\s\S]*?-----END (RSA|OPENSSH|EC|PRIVATE) KEY-----/gi,
 ];
+const KEY_BEGIN = /-----BEGIN (RSA|OPENSSH|EC|PRIVATE) KEY-----/gi;
+const KEY_END = /-----END (RSA|OPENSSH|EC|PRIVATE) KEY-----/gi;
+
+/** The last shape (`-----BEGIN .. KEY-----` up to the first `-----END .. KEY-----`) in linear time: the lazy pattern
+ * re-scans to the end of the text from every BEGIN that has no END after it, so once one END search finds nothing, no
+ * later BEGIN can match either. */
+export function redactKeyBlocks(data: string): string {
+  let out = "";
+  let last = 0;
+  for (;;) {
+    KEY_BEGIN.lastIndex = last;
+    const begin = KEY_BEGIN.exec(data);
+    if (begin === null) break;
+    KEY_END.lastIndex = begin.index + begin[0].length;
+    const end = KEY_END.exec(data);
+    if (end === null) break;
+    out += data.slice(last, begin.index) + REDACTED;
+    last = end.index + end[0].length;
+  }
+  return out + data.slice(last);
+}
 const REDACTED = "[REDACTED]";
 
 const toBytes = (s: string): string => Buffer.from(s, "utf8").toString("latin1");
@@ -385,6 +472,27 @@ function fromBytes(latin1: string): string {
   return out;
 }
 
+const ASSIGNED_AFTER = new RegExp(`"?${S}*(?:=>|:=|[:=])${S}*"?\\[REDACTED\\]`, "y"); // the last lookahead of BARE_SECRET
+const LONG_SECRET_RUN = /[A-Za-z0-9_\-]{65,}/g;
+
+/** `BARE_SECRET` replaced, in linear time: skipped when no `secret` or `SECRET` is present; a run of more than 64
+ * key characters that holds one is redacted whole first (the pattern's prefix is bounded at 64). */
+function redactBareSecrets(data: string): string {
+  if (!data.includes("secret") && !data.includes("SECRET")) return data;
+  data = data.replace(LONG_SECRET_RUN, (run: string, offset: number, whole: string) => {
+    if (!run.includes("secret") && !run.includes("SECRET")) return run;
+    ASSIGNED_AFTER.lastIndex = offset + run.length;
+    if (!ASSIGNED_AFTER.test(whole)) return REDACTED;
+    // A key whose value the assignment step has redacted. Requisition's pattern cannot end its match at the run's end
+    // then, so it redacts the key up to the last dash that follows the first word, and leaves the rest.
+    const firsts = [run.indexOf("secret"), run.indexOf("SECRET")].filter((i) => i !== -1);
+    const first = Math.min(...firsts);
+    const cut = run.lastIndexOf("-");
+    return cut < first + 6 ? run : REDACTED + run.slice(cut);
+  });
+  return data.replace(BARE_SECRET, REDACTED);
+}
+
 /** Requisition's redactor in its untrusted-text mode, step for step. `configuredSecrets`
  * stands in for the server's env secrets, which an adapter cannot read. */
 export function redactText(value: string, configuredSecrets: readonly string[] = []): string {
@@ -392,15 +500,14 @@ export function redactText(value: string, configuredSecrets: readonly string[] =
   for (const secret of configuredSecrets) {
     if (typeof secret === "string" && secret.trim().length >= 8) data = data.split(toBytes(secret)).join(REDACTED);
   }
-  data = data.replace(URL_USERINFO, (_m, g1: string) => g1 + ":[REDACTED]@");
+  data = redactUrlUserinfo(data);
   data = data.replace(BEARER, "Bearer [REDACTED]");
   data = data.replace(COOKIE, (_m, g1: string, g2: string) => g1 + g2 + REDACTED);
-  data = data.replace(SECRET_ASSIGNMENT, (...args: any[]) => {
-    const groups = args[args.length - 1] as { key: string; sep: string };
-    return groups.key + groups.sep + REDACTED;
-  });
+  data = redactAssignments(data);
   data = data.replace(LEGACY_ASSIGNMENT, (_m, g1: string) => g1 + "=[REDACTED]");
-  for (const pattern of [...SHAPES, BARE_SECRET]) data = data.replace(pattern, REDACTED);
+  for (const pattern of SHAPES) data = data.replace(pattern, REDACTED);
+  data = redactKeyBlocks(data);
+  data = redactBareSecrets(data);
   return fromBytes(data);
 }
 

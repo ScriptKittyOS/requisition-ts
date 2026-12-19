@@ -68,7 +68,7 @@ export function parseInstant(value: unknown): Date | null {
   return Number.isNaN(d.getTime()) || instant(d) !== value ? null : d;
 }
 
-/** Plain http may go here always: the name `localhost` and these loopback networks. */
+/** Plain http may go here always: an IP literal in these loopback networks (never a name, `localhost` included). */
 export const PLAINTEXT_LOOPBACK = ["127.0.0.0/8", "::1/128"] as const;
 /** ... and, with the private opt-in, to an IP literal in one of these: RFC 1918, IPv4 link-local, unique local
  * (fc00::/7) and IPv6 link-local. The same list as requisition-aws's client.py (test/vectors/plaintext_hosts_vectors.v1.json,
@@ -93,7 +93,6 @@ const PRIVATE = { 4: blockList(PLAINTEXT_PRIVATE, 4), 6: blockList(PLAINTEXT_PRI
  * IPv4-mapped IPv6 (an IPv6 address is matched only against the IPv6 networks), the NAT64 prefixes, and every
  * documentation, shared, reserved or public range. client.py plaintext_allowed. */
 export function plaintextAllowed(host: string, allowPrivate: boolean): boolean {
-  if (host === "localhost") return true;
   const h = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
   const family = isIP(h);
   if (family !== 4 && family !== 6) return false;

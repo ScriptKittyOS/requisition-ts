@@ -1,4 +1,5 @@
 4134f188ba97607929e86c8c84f993042b244b67f6a628b95f5bdacc27d230c3  .github/release/check-sums.sh
+7bb9c87e091ce9a24bf02edf2ac6673194498d24541a0c6de1e48f7f5bc19d08  .github/release/check_workflow.py
 a95bcad22df5a0b1b8f375216e77255c6b0ee1c2ba45303cf744cd827ede3555  .github/release/checker-deps/package-lock.json
 ea587856cc233f2fc5e94a60f55ffce86956c81d764ee0da2fe63bc8b3d2f9fc  .github/release/checker-deps/package.json
 e3eee07aa3d64d97bc9e64219f10ded05766bba11396548d263afb257f6b4312  .github/release/install-node.sh

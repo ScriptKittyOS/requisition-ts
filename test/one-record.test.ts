@@ -146,3 +146,68 @@ test("the record file reader: a bare record or the {decision} form, from the fil
   // the file is read by the reading rule: a repeated member is not read
   assert.throws(() => verify.readRecordFile(Buffer.from('{"decision": {}, "decision": {}}')));
 });
+
+test("one file, one answer: the record file reader reads the record forms requisition-aws's bin/verify_offline.py reads", () => {
+  // a file that is a four-field envelope is the record, whatever members that hold no record ride beside its fields; otherwise the record is
+  // the four-field envelope under "decision" (POST /v1/execute), "statement" (GET /v1/sanction-requests/:id) or "record"
+  // (POST /v1/outcome, and the record files the AWS demo writes), and a member under one of those names that is not an
+  // envelope holds no record; two records in one file are not read (usage), never one of them judged in silence
+  const r = announced();
+  const cos = cosignatureOver(r);
+  const file = (value: unknown) => Buffer.from(JSON.stringify(value));
+  const judged = (value: unknown) => answerOf(verify.verifyRecordFile(file(value), o()));
+  const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+  for (const name of ["decision", "statement", "record"]) {
+    assert.equal(judged({ [name]: r, cosignature: cos }), "pass pq=checked", name);
+    assert.equal(judged({ [name]: { ...r, cosignature: cos } }), "pass pq=checked", name);
+    assert.equal(judged({ [name]: r }), "refuse cosignature_stripped", name);
+    assert.deepEqual(plain(verify.readRecordFile(file({ [name]: r, cosignature: cos }))), { record: r, cosignature: cos }, name);
+  }
+  assert.equal(judged({ decision: null, statement: r, cosignature: cos }), "pass pq=checked");
+  assert.equal(judged({ record: "x", decision: r, cosignature: cos }), "pass pq=checked");
+  for (const extra of [{ decision: null }, { statement: null }, { record: "x" }]) {
+    assert.equal(judged({ ...r, cosignature: cos, ...extra }), "pass pq=checked", JSON.stringify(extra));
+  }
+  for (const [a, b] of [["decision", "statement"], ["decision", "record"], ["statement", "record"]]) {
+    assert.throws(() => verify.readRecordFile(file({ [a]: r, [b]: r, cosignature: cos })), /more than one record/, `${a} and ${b}`);
+  }
+  // an ML-DSA-87 record's AgentReceipt form under "receipt" (which that verifier reads) beside a record is two
+  const form = Object.fromEntries(["chain_scope", "sequence", "receipt_type", "subject_type", "subject_id", "status",
+    "payload_hash", "previous_hash", "occurred_at", "metadata", "schema_version"].map((k) => [k, r.key_id]));
+  assert.throws(() => verify.readRecordFile(file({ decision: r, receipt: { ...form, signature: "x", key_id: "y" } })), /more than one record/);
+  assert.deepEqual(plain(verify.readRecordFile(file({ decision: r, receipt: { ...form, signature: 7, key_id: "y" } }))), { record: r, cosignature: null });
+  // a file of the envelope's shape whose receipt_hash is not text is the record (refused when checked), not searched;
+  // holding another record, it is two: not read (record_form_ambiguous)
+  const { receipt_hash: _hash, ...hashless } = r as any;
+  assert.deepEqual(plain(verify.readRecordFile(file(hashless))), { record: hashless, cosignature: null });
+  assert.throws(() => verify.readRecordFile(file({ ...hashless, decision: r })), (e: any) => e instanceof verify.RecordFormAmbiguous && e.code === "record_form_ambiguous");
+  assert.equal(judged({ decision: "x", cosignature: cos }), "refuse record_malformed");
+  assert.equal(verify.readRecordFile(file({ decision: "x", cosignature: cos })).record, "x");
+  assert.equal(judged({ statement: { signature: "x" } }), "refuse record_malformed");
+});
+
+test("one file, one answer: a record under each of the four names counts, as requisition-aws's bin/verify_offline.py counts it", () => {
+  // each of decision, statement, record and receipt counts as a record when it holds a four-field envelope or an
+  // AgentReceipt form (that verifier's RECORD_FORMS), so a file holding two is not read, whichever names hold them; an
+  // envelope under receipt counts but is not read (that verifier reads a form there); a file that is itself an
+  // AgentReceipt form is the record (this library does not read forms: refused when checked)
+  const r = announced();
+  const file = (value: unknown) => Buffer.from(JSON.stringify(value));
+  const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
+  const form = { ...Object.fromEntries(["chain_scope", "sequence", "receipt_type", "subject_type", "subject_id", "status",
+    "payload_hash", "previous_hash", "occurred_at", "metadata", "schema_version"].map((k) => [k, r.key_id])), signature: "x", key_id: "y" };
+  for (const name of ["decision", "statement", "record"]) {
+    assert.throws(() => verify.readRecordFile(file({ [name]: r, receipt: { ...r } })), /more than one record/, name);
+  }
+  for (const a of ["decision", "statement", "record"]) {
+    for (const b of ["decision", "statement", "record", "receipt"]) {
+      if (a === b) continue;
+      assert.throws(() => verify.readRecordFile(file({ [a]: form, [b]: r })), /more than one record/, `${a} form, ${b}`);
+    }
+  }
+  assert.deepEqual(plain(verify.readRecordFile(file({ receipt: r })).record), { receipt: r });
+  assert.equal(verify.readRecordFile(file({ decision: "x", receipt: r })).record, "x");
+  // a file that is itself an AgentReceipt form is the form; with a record beside its fields, it is two: not read
+  assert.deepEqual(plain(verify.readRecordFile(file(form)).record), form);
+  assert.throws(() => verify.readRecordFile(file({ ...form, decision: r })), (e: any) => e instanceof verify.RecordFormAmbiguous && e.code === "record_form_ambiguous");
+});

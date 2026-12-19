@@ -1,5 +1,67 @@
 # Changelog
 
+## 0.5.0
+
+The record check answers the conformance corpus: its 594 `record` rows, unchanged. The corpus copy
+(`test/vectors/conformance/`) is the offline verifier kit's of 2,744 cases, with its rows over records of version 1
+the issuing system itself wrote and signed (its README, "Minted records"); `test/minted-records.test.ts` runs those of
+classes `V1D`, `V1F` and `V1W` through `verifyRecord`, `readRecordFile` and `verifyRecordFile`. A signature line of a record of version 1 is closed: a member besides `key_id`, `algorithm` and `signature`, or two lines of one `key_id` and `algorithm`, is `envelope_malformed` in `verifyRecord`, as in the offline verifier kit's verifier. Changes a caller can
+see:
+
+- THE ENVELOPE OF VERSION 1 IS CLOSED. `verifyRecord` refuses a record of version 1 with any member beside
+  `signed_payload`, `receipt_hash` and `signatures` (`envelope_malformed`). Before, a member such as a displayed
+  `verdict` rode beside a pass.
+- A VERDICT IS SIGNED BY ITS KIND ONLY. A decision signs `allow` or `deny`, a refusal `refuse`, and no other kind a
+  verdict; a record that signs another is `lab_authority_group_inconsistent`. Before, a refusal or an outcome that
+  signed `allow` passed.
+- ONE RECORD FILE, ONE RECORD. `readRecordFile` throws `RecordFormAmbiguous` (`code` `record_form_ambiguous`) for a
+  file that is itself a record (a four-field envelope, one whose receipt_hash is not text, an AgentReceipt form, a
+  record of version 1) and also holds a record form under `decision`, `statement`, `record` or `receipt`, and for a
+  file that holds two. Before, such a file was read as one of them. The code table's row `record_form_ambiguous`
+  names `ts_lib`.
+
+- `redactText` (and so `wouldRedact` and the intake checks of display values) now redacts a run of 65 or more key characters (letters, digits, `_`, `-`) that holds
+  `secret` or `SECRET`, whatever follows the run (`.` or `/` included) and whatever the case of its letters. Before, such
+  a run was left when a `.` or `/` followed it or when its letters were of mixed case. A run of 64 or fewer characters is
+  answered as before. Every step of the redactor now takes time linear in the length of its text (a long run of `-`, a
+  long run of `secret-`, or a long run of scheme-like text used to take time quadratic in its length).
+- `readRecordFile` (and so `verifyRecordFile`) takes the record forms requisition-aws's `bin/verify_offline.py` takes,
+  so one record file gets one answer: a file that is a four-field envelope is the record, whatever members ride beside
+  its fields; otherwise the record is the envelope under `decision`, `statement` or `record`, and a member under one
+  of those names that is not an envelope holds no record. A file holding two records (two of those names, or one
+  beside an AgentReceipt form under `receipt`) is not read (it throws). Before, it read only `decision`: a file under
+  `statement` or `record` was refused `record_malformed`, and a file holding a record under both `decision` and
+  `statement` was judged by its `decision`.
+- The package has keywords.
+- RELEASING.md: the AWS sign-in and the release key are checked before the tag is made.
+- Records of version 1 are read (the record format, chapters 6a and 7.5): `verifyRecord` judges a record with a member
+  `signatures` as the offline verifier kit's verifier of version 1 judges it (`src/v1.ts`: an in-file port of its
+  order, ECDSA P-384 by a copy of its arithmetic in BigInt, ML-DSA-87 by the pinned `@noble/post-quantum` through
+  `src/pq.ts`), under two new options, `floor` and `v1Keys`, both required for such a record; `floor` with a record of
+  version 0 throws. A record whose signatures verify is then held to the two rules every reader of a record of version
+  1 holds alike, under `bin/lab-verify`'s codes: the family of version 1 (the signed `schema_version`, a `receipt_type`
+  of the closed list of its twelve kinds, the profile `production`; else `lab_record_family_unsupported`) and the
+  authority group of the record format (else `lab_authority_group_inconsistent`). With `expect`, the binding is checked
+  as for version 0 (an approval and an enrolment record bind no act: `act_hash_mismatch`). The index exports `judgeV1`,
+  `isRecordV1`, `FLOORS` and the types `VerifyOptions` and `V1Verdict`. No verdict on a record of version 0 changed.
+- What a pass says: a statement of record version 1 (signed `receipt_type` `requisition.statement.v1`, with `exp` and no
+  `verdict`) is reported as a statement, "This statement was valid until" its `exp`, as a lab statement is (`verify.ts`,
+  the same rule as the Requisition verifiers).
+- `test/vectors/record_v1_reader_vectors.v1.json`: records of version 1 the issuing system's lab path wrote, generated
+  cases over them, each with the kit's answer, forged records signed by the issuing system's keys, each with the code
+  every reader refuses it with, and a bank of authority groups with the issuing system's answer on each;
+  `test/record-v1.test.ts` holds `verifyRecord` to it. The conformance corpus's code table names `ts_lib` beside the
+  kit's codes of version 1 it now prints and the two codes of the family and the authority group (the corpus's cases
+  are unchanged), and `test/code-table.test.ts` reads `src/v1.ts` too.
+
+- Plain http no longer goes to the name `localhost`: a name resolves where a resolver or a hosts file says, and the
+  bearer credential would follow it in clear text. Loopback by IP literal (127.0.0.0/8, `::1`) is unchanged; use
+  `http://127.0.0.1` or `https`.
+
+- Every key of the conformance corpus's key files is one that `test/vectors/conformance/tools/build.py` derives from the corpus's published seed: the records of the 375 rows over records of version 1 and a log are the issuing system's output signed under the development keys the seed gives (`lab-dev-ed25519`, `lab-dev-mldsa87`) and under fresh log keys, and `test/vectors/conformance/tools/check_lab_keys.py` refuses a key file with any other entry (over the corpus's 3 key files, 6 entries, 0 not derived). The rows keep their ids and their expected answers; only the held states the log rows write changed, as the log key's digest did. The corpus here is the offline verifier kit's, byte for byte.
+
+- Community documents: `SECURITY.md` gains the section "Reporting a vulnerability" (a private report, what to include, the time to a first answer, which versions get fixes), and the repository gains `CONTRIBUTING.md` and `GOVERNANCE.md`.
+
 ## 0.4.0
 
 The record check answers the conformance corpus: its 594 `record` rows run through `verifyRecord`, 27 more than in
@@ -25,7 +87,7 @@ kit's corpus). Changes a caller can see:
   `.github/release/verify-release-sums.mjs`). The release tag carries an ML-DSA-87 signature of its tag statement
   (`RELEASE-TAG.json`, a git note; the statement binds the tag object, the commit, the tree and `tree_sha384`, the
   SHA-384 of every file's bytes), checked before its OpenPGP signature. The release key file is of version 2 (release,
-  retired, standby and test keys: a retired key verifies only the digest lists it signed, a standby key signs nothing);
+  retired, standby and test keys: a retired key verifies only the digest lists it signed, a standby key signs only a revocation of the release key);
   `RELEASE-SHA384SUMS` beside `RELEASE-SHA256SUMS`; a key transition statement signed by the retired key names the new
   one. The OpenPGP check reads ECDSA P-384 keys beside Ed25519, key sets, expiry and several retired tag keys, and
   refuses a NUL byte in `RELEASE-SIGNERS` or the transition statement. Both tag checks refuse a repository with a ref

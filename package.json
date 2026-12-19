@@ -1,7 +1,21 @@
 {
   "name": "requisition-ts",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "TypeScript SDK and MCP proxy for Requisition's lab /v1 API (byte-compatible with requisition-aws).",
+  "keywords": [
+    "requisition",
+    "ai-agents",
+    "tool-authorization",
+    "human-approval",
+    "mcp",
+    "mcp-proxy",
+    "model-context-protocol",
+    "signed-receipts",
+    "ed25519",
+    "ml-dsa",
+    "post-quantum",
+    "offline-verification"
+  ],
   "license": "Apache-2.0",
   "author": {
     "name": "Sudo Apt Holdings LLC (Script Kitty OS & Labs)"
