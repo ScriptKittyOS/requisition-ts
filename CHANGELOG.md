@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.5.1
+
+The conformance corpus is corrected: its `needs` marks (`test/vectors/conformance/`, the byte copy of the offline
+verifier kit's release 0.5.1). Release 0.5.0 marked
+219 rows `needs: ["mldsa87"]` by hand. Run without ML-DSA-87, the kit's Python receipt verifier answers 166 of them usage,
+`mldsa87_unavailable_in_runtime`, and the other 53 as their rows say (42 rows of class `V1D` and 11 of class `LK`);
+those 53 marks are removed, none was added, so 166 rows carry the mark now. The mark says that the reference verifier reaches the row's expected answer only after its ML-DSA-87 step: of the 166 rows, 52 expect a pass and 114 a refusal (66 `lab_authority_group_inconsistent`, 22 `lab_record_family_unsupported`, 6 `signature_invalid`, 4 `checkpoint_key_fork`, 4 `checkpoint_no_trusted_signature`, 4 `checkpoint_transition_unendorsed`, 3 `signature_malformed`, 2 `key_revoked`, 1 `line_algorithm_unknown`, 1 `pq_missing` and 1 `required_line_missing`), and most of these refusals are not about the ML-DSA-87 signature itself; a verifier without ML-DSA-87 must answer usage, `mldsa87_unavailable_in_runtime`, on all 166, so the order of the checks is part of the rule. The `note` of 14 rows of the corpus no longer begins with an internal label (the corpus is the kit's); no id, input or expected answer changed. Comments, tests and docs of this repository no longer carry the labels of the review that found a case, and the tests that scan the tracked files refuse such a label and read a file that is not UTF-8 instead of skipping it. One thing keeps one, unchanged in this release: the name of the test file `test/mcp-proxy-g2.test.ts`, with the list `G2T` of `tools/run_mutants.ts`, which names that file. In the corpus's `codes.json`, the meaning of `signed_payload_unreadable` named the wrong code for the receipt verifiers and lab-verify in 0.5.0 (`signed_instant_unreadable`; on a record signed with Ed25519 whose signed bytes the reading rule does not read, they answer `signed_occurred_at_unreadable`); it is corrected, and no row and no answer changed. The conformance corpus still holds 2,744 cases. No expected answer of a row changed.
+No check, no answer and no code path of the package changed: compiled with its comments removed, its code differs in
+one string only, the refusal of `src/gate.ts` when no key file is pinned, which now reads `no pinned key file: an
+unverified record is never remembered; refused` (a label in parentheses after "remembered" is removed). Comments were
+reworded the same way. The conformance runner of the offline verifier kit (`conformance_run.py`, release 0.5.1), told
+`--without mldsa87`, expects the held-state file of every marked row that has a held-state input as the relying party
+started with it, whether or not the row names `held_after`. This package has no copy of that runner: its conformance
+test judges the 594 `record` rows of the conformance corpus, none of which carries a `needs` mark or a held-state
+input, so the corrected corpus changes only this in that test (`test/conformance.test.ts`): three pinned digests, of the
+corpus's `MANIFEST.sha256`, `README.md` and `tools/build.py`, and its manifest check, which now also requires
+`needs.json` to be listed in `MANIFEST.sha256` (and the comment that describes that check). A correction to the 0.5.0 entry below: of the 2,369 rows of 0.4.0, two did change
+(compared by script: none removed, 375 added, 2 changed): `c10-offline-pass-writes` and `c10-receipt-pass-writes` now
+also expect the held log keys (`log_keys`) in `held_after`; the other 2,367 are unchanged.
+A correction to the 0.3.0 entry below: it says the record check answers one set of rules shared with every public
+verifier of Requisition's records; that set is the rules of the offline verifier kit's verifiers and of the
+`requisition-aws` and `requisition-ts` packages, which the conformance corpus pins, and `README.md` now says so of the
+code table.
+
+The tests of release 0.5.0 have these faults, corrected here; the package's own code has none of them:
+
+- They fail on Node 22.18.0, the lowest version the package allows. Two test files called
+  `tls.setDefaultCACertificates`, which that version does not have. `test/tls-profile.test.ts` did not need the call and
+  no longer makes it; `test/transport-trust.test.ts` uses it where it exists, and where it does not, the one test about it
+  checks that it is absent, and that only a named CA file is trusted.
+- They accepted one Unicode version only, 17.0, and Node 22.18.0 has 16.0. The character pairs that Node composes and
+  Python's Unicode data of version 15.0.0 does not are now pinned for each of the two versions (20 pairs, the same in
+  both), and on any other version the test fails with a message that says what to do.
+- They fail on Node 24.24.0 and 26.15.1. One test said that Node and Python's `cryptography` 41.0.7 give the same answer
+  on seven crafted Ed25519 cases. That holds on Node 22.18.0 and 22.23.2. Node 24.24.0 and 26.15.1 refuse three
+  signatures, made under keys of small order or not in canonical form, that Python accepts. The package uses no such key on
+  any version. The test now checks that, and that Node never accepts a case that Python refuses.
+- Six of the 159 mutants of `tools/run_mutants.ts` were not made: the text each one replaces had changed in `src/`. They
+  name the present text now, and the tests catch all 159.
+- `.github/release/test-release-scripts.sh` failed in a checkout that holds the tag of its own version, because it made a
+  test tag of the same name in a clone; those clones now take no tags.
+
+`RELEASING.md` of release 0.5.0 has this fault, corrected here: the commands that copy the release tools out of the tree
+failed in a clean checkout, because they copied files of npm packages that nothing had installed. Now the files of the
+repository are copied and checked first; then the packages are installed in a folder of their own, never in the checkout,
+and checked.
+
+The test suite passes with Node 22.18.0, 22.23.2, 24.24.0 and 26.15.1 on Linux x86-64.
+
 ## 0.5.0
 
 The record check answers the conformance corpus: its 594 `record` rows, unchanged. The corpus copy

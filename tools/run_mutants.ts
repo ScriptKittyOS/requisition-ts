@@ -24,7 +24,7 @@ const CRED_T = ["test/credential-form.test.ts"];
 const CORPUS_T = ["test/verifier-classes.test.ts", "test/conformance.test.ts", "test/pq-keys-verify.test.ts", "test/key-rule.test.ts"];
 
 const MUTANTS: Mutant[] = [
-  // --- admit (F1) ---
+  // --- admit ---
   { id: "A1", file: "src/store.ts", find: "if (held !== null && held.receipt_hash !== record.receipt_hash) {", replace: "if (false) {", tests: STORE, why: "equivocation never detected" },
   { id: "A2", file: "src/store.ts", find: 'if (this.read("approvals", approval) !== null) return', replace: "if (false) return", tests: STORE, why: "a spent approval admitted again" },
   { id: "A3", file: "src/store.ts", find: 'if (this.read("ran", statementId) !== null) return', replace: "if (false) return", tests: STORE, why: "a run statement admitted again" },
@@ -59,10 +59,10 @@ const MUTANTS: Mutant[] = [
   { id: "C10", file: "src/mcp/proxy.ts", find: "if (definition !== null && definition.params === null) {", replace: "if (false) {", tests: PROXY, why: "an invalid x-mcp-header tool called" },
   // --- verify ---
   { id: "V1", file: "src/verify.ts", find: 'if (status === "signed") {\n      res.pqWhy = "stripped";', replace: 'if (false) {\n      res.pqWhy = "stripped";', tests: [...VERIFY, ...ONE_T], why: "verifyRecord: a stripped co-signature passes" },
-  { id: "V2", file: "src/verify.ts", find: "if (!met && (o.requirePq || (!o.allowClassicalOnly && o.keys.pqExpected()))) {", replace: "if (!met && (!o.allowClassicalOnly && o.keys.pqExpected())) {", tests: [...VERIFY, ...CORPUS_T], why: "verifyRecord: require-PQ ignored" },
+  { id: "V2", file: "src/verify.ts", find: "if (!met && (o.requirePq || (!o.allowClassicalOnly && keys.pqExpected()))) {", replace: "if (!met && (!o.allowClassicalOnly && keys.pqExpected())) {", tests: [...VERIFY, ...CORPUS_T], why: "verifyRecord: require-PQ ignored" },
   { id: "V3", file: "src/verify.ts", find: "} else if (cos.signed_payload !== record.signed_payload || cos.receipt_hash !== record.receipt_hash) {", replace: "} else if (false) {", tests: VERIFY, why: "verifyRecord: a co-signature over other bytes" },
   { id: "V4", file: "src/verify.ts", find: "!== record.receipt_hash) fail(\"receipt_hash_mismatch\"", replace: "!== record.receipt_hash && false) fail(\"receipt_hash_mismatch\"", tests: [...VERIFY, ...CORPUS_T], why: "verifyRecord: receipt_hash unchecked" },
-  { id: "V5", file: "src/verify.ts", find: "    res.binding = wrong.length || absent ? \"mismatch\" : \"ok\";\n    if (wrong.length) fail(", replace: "    res.binding = \"ok\";\n    if (false) fail(", tests: VERIFY, why: "verifyRecord: binding unchecked" },
+  { id: "V5", file: "src/verify.ts", find: "  res.binding = wrong.length || absent ? \"mismatch\" : \"ok\";\n  if (wrong.length) fail(", replace: "  res.binding = \"ok\";\n  if (false) fail(", tests: VERIFY, why: "verifyRecord: binding unchecked" },
   { id: "V6", file: "src/gate.ts", find: "const wrong: string[] = DECISION_BOUND.filter((k) => md[k] !== sent[k]);", replace: "const wrong: string[] = [];", tests: VERIFY, why: "gate: decision bound members unchecked" },
   { id: "V7", file: "src/gate.ts", find: "const wrong = Object.keys(expected).filter((k) => md[k] !== expected[k]);", replace: "const wrong: string[] = [];", tests: VERIFY, why: "gate: statement bound members unchecked" },
   { id: "V8", file: "src/gate.ts", find: "if (statementReason !== null) throw new RecordInvalid(`statement signature", replace: "if (false) throw new RecordInvalid(`statement signature", tests: VERIFY, why: "gate: statement signature unchecked" },
@@ -77,7 +77,7 @@ const MUTANTS: Mutant[] = [
   { id: "V17", file: "src/pq.ts", find: "if (digest !== pinned) throw new PinnedTreeChanged", replace: "if (false) throw new PinnedTreeChanged", tests: VERIFY, why: "pq: another noble tree trusted" },
   { id: "V18", file: "src/pq.ts", find: "  } catch {\n    return false;\n  }", replace: "  } catch (e) {\n    throw e;\n  }", tests: VERIFY, why: "pq: a noble throw escapes instead of false" },
   // --- store file mode and settings, the pinned tree, transports ---
-  { id: "R1", file: "src/store.ts", find: "if (mode & 0o077) throw new StoreError", replace: "if (false) throw new StoreError", tests: STORE, why: "a store file wider than 0600 opened" },
+  { id: "R1", file: "src/safefile.ts", find: "if (info.mode & 0o077) return", replace: "if (false) return", tests: STORE, why: "a store file wider than 0600 opened" },
   { id: "R2", file: "src/store.ts", find: "      checkPragmas(this.pragmas());\n", replace: "      void 0;\n", tests: STORE, why: "settings never read back" },
   { id: "R3", file: "src/store.ts", find: 'if (p.journal_mode !== "wal") throw', replace: "if (false) throw", tests: STORE, why: "a non-WAL journal accepted" },
   { id: "R4", file: "src/keys.ts", find: "  ensureTree(); // @noble/curves", replace: "  // @noble/curves", tests: VERIFY, why: "keys screened before the tree check" },
@@ -85,7 +85,7 @@ const MUTANTS: Mutant[] = [
   { id: "R6", file: "src/mcp/upstream.ts", find: 'if (nl === buffer.length - 1 && buffer[nl] === "\\r") break;', replace: "void 0;", tests: PROXY, why: "a CRLF split across chunks dispatches early" },
   { id: "R7", file: "src/mcp/http.ts", find: 'if ("id" in msg && o.signal) {', replace: "if (false) {", tests: PROXY, why: "an HTTP disconnect is not a cancellation" },
   { id: "R8", file: "src/mcp/stdio.ts", find: "    const written: Promise<void> = answer.then(", replace: "    await answer;\n    const written: Promise<void> = answer.then(", tests: PROXY, why: "stdio answers held in input order" },
-  // --- G2: the digest, the drift refusal, recompute-now, the marks ---
+  // --- the tool digest: the drift refusal, recompute-now, the marks ---
   { id: "G1", file: "src/catalog.ts", find: 'export const MEMBERS = ["name", "title", "description", "inputSchema", "outputSchema", "annotations"] as const;', replace: 'export const MEMBERS = ["name", "title", "inputSchema", "outputSchema", "annotations"] as const;', tests: G2T, why: "digest: the description not covered" },
   { id: "G2", file: "src/catalog.ts", find: 'return createHash("sha384").update(encoded).digest("hex");', replace: 'return createHash("sha256").update(encoded).digest("hex");', tests: G2T, why: "digest: another hash" },
   { id: "G3", file: "src/catalog.ts", find: "for (const k of MEMBERS) if (Object.prototype.hasOwnProperty.call(definition, k)) view[k] = definition[k];", replace: "for (const k of Object.keys(definition)) view[k] = definition[k];", tests: G2T, why: "digest: every member, not the six" },
@@ -122,7 +122,7 @@ const MUTANTS: Mutant[] = [
   { id: "Q6", file: "src/verify.ts", find: "if (!record.signed_payload.isWellFormed()) fail(", replace: "if (false) fail(", tests: CORPUS_T, why: "verifyRecord: a lone surrogate in signed_payload hashed as U+FFFD" },
   { id: "Q7", file: "src/keys.ts", find: "if (!envelope.signed_payload.isWellFormed()) return \"signed_payload_unreadable\";", replace: "void 0;", tests: CORPUS_T, why: "keys.check: a lone surrogate in signed_payload verified as U+FFFD" },
   { id: "Q8", file: "src/gate.ts", find: "if (!envelope.signed_payload.isWellFormed()) throw new RecordInvalid(", replace: "if (false) throw new RecordInvalid(", tests: CORPUS_T, why: "gate signedOf: a lone surrogate in signed_payload read" },
-  { id: "Q9", file: "src/verify.ts", find: "for (const name of displayedMismatches(record, signed)) fail(", replace: "for (const name of [] as string[]) fail(", tests: CORPUS_T, why: "verifyRecord: displayed members not compared" },
+  { id: "Q9", file: "src/verify.ts", find: "  if (signed !== null) {\n    for (const name of displayedMismatches(record, signed)) fail(", replace: "  if (signed !== null) {\n    for (const name of [] as string[]) fail(", tests: CORPUS_T, why: "verifyRecord: displayed members not compared" },
   { id: "Q10", file: "src/gate.ts", find: "if (shown.length) throw new RecordInvalid(", replace: "if (false) throw new RecordInvalid(", tests: CORPUS_T, why: "gate signedOf: displayed members not compared" },
   { id: "Q11", file: "src/verify.ts", find: "if (v instanceof NumberLexeme) return /[.eE]/.test(v.text) ? \"float\" : \"int\";", replace: "if (v instanceof NumberLexeme) return \"int\";", tests: CORPUS_T, why: "sameValue: a float lexeme taken for an integer" },
   { id: "Q12", file: "src/verify.ts", find: "if (typeof v === \"number\") return Number.isInteger(v) ? \"int\" : \"float\";", replace: "if (typeof v === \"number\") return \"float\";", tests: CORPUS_T, why: "sameValue: an integer taken for a float" },
@@ -143,7 +143,7 @@ const MUTANTS: Mutant[] = [
   { id: "Q27", file: "src/keys.ts", find: "    if (isPlainObject(entry) && entry.algorithm !== ED25519 && entry.algorithm !== MLDSA87) {", replace: "    if (false) {", tests: CORPUS_T, why: "key file form: an entry of another algorithm skipped" },
   { id: "Q28", file: "src/keys.ts", find: "const pqDeclared = entries.some((entry) => isPlainObject(entry) && entry.algorithm === MLDSA87);", replace: "const pqDeclared = false;", tests: CORPUS_T, why: "pqExpected: an ML-DSA-87 entry expects nothing" },
   { id: "Q29", file: "src/keys.ts", find: "const pqDeclared = entries.some((entry) => isPlainObject(entry) && entry.algorithm === MLDSA87);", replace: "const pqDeclared = entries.some((entry) => isPlainObject(entry) && entry.algorithm === MLDSA87 && entry.status === \"active\");", tests: CORPUS_T, why: "pqExpected: only an active ML-DSA-87 entry expects post-quantum" },
-  { id: "Q30", file: "src/verify.ts", find: "if (!met && (o.requirePq || (!o.allowClassicalOnly && o.keys.pqExpected()))) {", replace: "if (!met && !o.allowClassicalOnly && (o.requirePq || o.keys.pqExpected())) {", tests: CORPUS_T, why: "verifyRecord: allowClassicalOnly wins over requirePq" },
+  { id: "Q30", file: "src/verify.ts", find: "if (!met && (o.requirePq || (!o.allowClassicalOnly && keys.pqExpected()))) {", replace: "if (!met && !o.allowClassicalOnly && (o.requirePq || keys.pqExpected())) {", tests: CORPUS_T, why: "verifyRecord: allowClassicalOnly wins over requirePq" },
   { id: "Q31", file: "src/verify.ts", find: "      res.pq = \"checked\";\n      met = true;", replace: "      res.pq = \"checked\";", tests: CORPUS_T, why: "verifyRecord: a valid co-signature does not meet the expectation" },
   { id: "Q32", file: "src/gate.ts", find: "return this.keys !== null && !this.allowClassicalOnly && this.keys.pqExpected();", replace: "return false;", tests: CORPUS_T, why: "gate: the key file's expectation ignored" },
   { id: "Q33", file: "src/keys.ts", find: "throw new KeyFileError(`key file names ${JSON.stringify(keyId)} twice`, \"registry_duplicate_key\");", replace: "throw new KeyFileError(`key file names ${JSON.stringify(keyId)} twice`);", tests: CORPUS_T, why: "KeyFileError: a duplicate key id without its code" },
@@ -183,7 +183,7 @@ const MUTANTS: Mutant[] = [
   { id: "O4", file: "src/verify.ts", find: "const inside = isPlainObject(record) && isEnvelope(record.cosignature) ? record.cosignature : null;", replace: "const inside = isPlainObject(record) && record.cosignature != null ? record.cosignature as Envelope : null;", tests: ONE_T, why: "a value inside that is not an envelope taken for a co-signature" },
   { id: "O5", file: "src/verify.ts", find: "const other = isEnvelope(beside) ? beside : null;", replace: "const other = beside == null ? null : beside as Envelope;", tests: ONE_T, why: "a value beside that is not an envelope taken for a co-signature" },
   { id: "O6", file: "src/verify.ts", find: "const cos = cosignatureOf(record, input.cosignature ?? null);", replace: "const cos = isEnvelope(input.cosignature) ? input.cosignature : null;", tests: ONE_T, why: "verifyRecord: its own reading, not the one rule" },
-  { id: "O7", file: "src/verify.ts", find: "return { record, cosignature: cosignatureOf(record, wrapped ? file.cosignature : null) };", replace: "return { record, cosignature: wrapped && isEnvelope(file.cosignature) ? file.cosignature : null };", tests: ONE_T, why: "readRecordFile: the co-signature inside the record not read" },
+  { id: "O7", file: "src/verify.ts", find: "return { record, cosignature: cosignatureOf(record, file.cosignature) };", replace: "return { record, cosignature: isEnvelope(file.cosignature) ? file.cosignature : null };", tests: ONE_T, why: "readRecordFile: the co-signature inside the record not read" },
   { id: "O8", file: "src/gate.ts", find: "    return cosignatureOf(envelope, (answer as Record<string, unknown>).cosignature ?? null);", replace: "    return ((answer as Record<string, unknown>).cosignature ?? null) as Envelope | null;", tests: ONE_T, why: "gate: its own reading, not the one rule" },
   { id: "O9", file: "src/gate.ts", find: "      cosignature = cosignatureOf(record, answer.cosignature ?? null);", replace: "      cosignature = (answer.cosignature ?? null) as Envelope | null;", tests: ONE_T, why: "gate reportOutcome: its own reading, not the one rule" },
   // --- the caller credential in the server's form; an upstream header fetch would refuse ---

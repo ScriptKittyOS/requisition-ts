@@ -25,11 +25,11 @@ import { verifyRecordFile } from "../src/verify.ts";
 import { VECTORS } from "./support/vectors.ts";
 
 const CORPUS = join(VECTORS, "conformance");
-const MANIFEST_SHA256 = "1df22c2be0719922744d841f867680795dbb2b2bcf14623d0b020f8fffdc7d57";
+const MANIFEST_SHA256 = "a344521ca89f467aa2a6b9021c62de53b24cd179ed6fd8353dae62c7b38e4a19";
 // MANIFEST.sha256 lists cases.json and every file under cases/ (the corpus README); the corpus's other files are pinned here
 const UNLISTED_SHA256: Record<string, string> = {
-  "README.md": "ce531b05de94e368092c6e0bbcaa7e540c2db336c928ffbd8da5863925864af7",
-  "tools/build.py": "81db1f47cf6e9a96ee8df64219bea8c740e4cea0db27816a2e0efc94345e5665",
+  "README.md": "16ae5df8150e21de843ad80fb02aea782729e689634138dc45db0c1364d9b2e7",
+  "tools/build.py": "38219299ca0096ddd3e103fdccd5ff9e1be58435e5c5f8be22701e27313a6c5c",
   "tools/check_lab_keys.py": "d84053f0cb6cbeb7dcfcadb8638e6b8cd8e3ec6c3c63c09e16d782615e3f6000",
   "tools/mldsa87-sign.mjs": "6ecc192c90770ac196d566f59f2d4e0d4bc7c5014faa829dfecb1068e9dc3fa0",
   "tools/p384-sign.mjs": "af7eb28875ea5733191f4a1ade326f222138a703005599e7f1c318295f721155",
@@ -47,7 +47,7 @@ function listFiles(dir: string): string[] {
     .map((f) => f.split(sep).join("/")).sort();
 }
 
-/** The corpus's own check (its README): every listed file has its digest, every file of cases.json, codes.json, minted.json and cases/ is listed, the
+/** The corpus's own check (its README): every listed file has its digest, every file of cases.json, codes.json, minted.json, needs.json and cases/ is listed, the
  *  list is the pinned one; and the corpus's other files are the pinned ones, with no file beside them. */
 function manifestProblems(): string[] {
   const manifest = readFileSync(join(CORPUS, "MANIFEST.sha256"));
@@ -61,7 +61,7 @@ function manifestProblems(): string[] {
     listed.set(m[2]!, m[1]!);
   }
   const all = listFiles(CORPUS).filter((f) => f !== "MANIFEST.sha256");
-  const present = all.filter((f) => f === "cases.json" || f === "codes.json" || f === "minted.json" || f.startsWith("cases/"));
+  const present = all.filter((f) => f === "cases.json" || f === "codes.json" || f === "minted.json" || f === "needs.json" || f.startsWith("cases/"));
   for (const f of all.filter((name) => !present.includes(name))) {
     const want = UNLISTED_SHA256[f];
     if (want === undefined) problems.push(`a file the corpus does not hold: ${f}`);

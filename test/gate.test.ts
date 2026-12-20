@@ -228,7 +228,7 @@ test("the outcome record's co-signature is read by the one rule: inside the reco
   assert.equal(gate.outcomeRecords.length, before);
 });
 
-test("claim: the first claim of an allow is admitted and persisted; a second claim is refused approval_already_used (F1 checks the approval first)", async () => {
+test("claim: the first claim of an allow is admitted and persisted; a second claim is refused approval_already_used (the position memory checks the approval first)", async () => {
   const s = await sanctioned();
   const d = await gate.execute(s, args, "key-1");
   gate.claim(d, s, { tool: "payments_refund_send" });

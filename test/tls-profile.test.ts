@@ -22,7 +22,6 @@ let cert: string;
 let key: string;
 let otherCert: string;
 let otherKey: string;
-const defaults = tls.getCACertificates("default");
 
 function openssl(...args: string[]) {
   execFileSync("openssl", args, { stdio: "ignore" });
@@ -58,7 +57,6 @@ before(() => {
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
 afterEach(() => {
-  tls.setDefaultCACertificates(defaults);
   delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
 });
 

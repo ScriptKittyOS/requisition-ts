@@ -45,7 +45,7 @@ export class FakeUpstream {
   // event, then the connection is destroyed (the tool HAS run)
   sse: "ok" | "break" | null = null;
   delayMs = 0; // a tools/call runs at once, its answer is sent after delayMs
-  // G2: members merged into the refund tool's listed definition (a changed description = drift); a listing
+  // The tool digest: members merged into the refund tool's listed definition (a changed description = drift); a listing
   // whose `tools` is not a list
   refundOverrides: Record<string, unknown> | null = null;
   brokenListing = false;

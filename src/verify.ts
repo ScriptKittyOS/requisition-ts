@@ -288,7 +288,7 @@ function bindingOf(res: VerifyResult, md: Record<string, unknown>, expect: Expec
   if (res.kind !== null && STATEMENT_KINDS.includes(res.kind)) want.display_digest = expected.displayDigest;
   if (res.kind !== null && DECISION_KINDS.includes(res.kind)) want.display_projection_digest = expected.displayDigest;
   for (const [k, v] of Object.entries(want)) if (md[k] !== v && !(k === "act_hash_alg" && !Object.prototype.hasOwnProperty.call(md, k))) wrong.push(k);
-  // F2: no act_hash_alg member is not a label that differs. Every producer of a record that binds an act writes one, and
+  // No act_hash_alg member is not a label that differs. Every producer of a record that binds an act writes one, and
   // the list of kinds exempt from it is EMPTY here (a CEASE binds no act hash and fails act_hash above)
   const absent = !Object.prototype.hasOwnProperty.call(md, "act_hash_alg");
   res.binding = wrong.length || absent ? "mismatch" : "ok";

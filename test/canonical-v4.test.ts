@@ -248,7 +248,7 @@ test("verifyRecord recomputes under v3; a record that says the v4 label is a mis
   }
 });
 
-test("verifyRecord: a record with NO act_hash_alg member is refused with its own reason, not as a label mismatch (F2)", () => {
+test("verifyRecord: a record with NO act_hash_alg member is refused with its own reason, not as a label mismatch", () => {
   // every producer of a record that binds an act writes the member, so a record
   // without it is not a server record; `undefined` makes the helper leave the member out, `null` writes JSON null
   for (const hash of [c.actHash("note.write", CONTROL, V3), v4Hash()]) {

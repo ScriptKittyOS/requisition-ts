@@ -41,8 +41,10 @@ licences; they are listed in `THIRD-PARTY.md` and none of them is in the npm pac
 ## Install
 
 ```sh
-npm install --save-exact requisition-ts@0.5.0
+npm install --save-exact requisition-ts@0.5.1
 ```
+
+These are the only package names this project publishes under: `requisition-aws` on PyPI (<https://pypi.org/project/requisition-aws/>), `requisition-ts` on npm (<https://www.npmjs.com/package/requisition-ts>) and `requisition_receipt_verifier` on Hex (<https://hex.pm/packages/requisition_receipt_verifier>). A package with a similar name on any registry is not ours.
 
 Node 22.18 or newer is required. The store uses `node:sqlite`, which Node provides. The package has two
 runtime dependencies, each pinned to an exact version: `@noble/curves` 2.4.0 and, for the ML-DSA-87
@@ -370,8 +372,8 @@ before, their default was every signer). A pass under a key that is not a lab KM
 root: `lab` is `true` in `verifyRecord`'s result (and in the gate's `Decision` and `Sanction`), and `KeyRegistry.judge`
 answers `{ reason, lab }`.
 
-Every code above is a row of one table shared by every public verifier of these records,
-`test/vectors/conformance/codes.json`. The codes this package's record check and key file give, as the table lists
+Every code above is a row of one table shared by the verifiers of the offline verifier kit and the
+`requisition-aws` and `requisition-ts` packages, `test/vectors/conformance/codes.json`. The codes this package's record check and key file give, as the table lists
 them (`test/readme-codes.test.ts` checks these lines against it):
 
 - `ts_lib` (`verifyRecord` and `KeyRegistry`): `act_hash_mismatch`, `cosignature_invalid`, `cosignature_malformed`, `cosignature_stripped`, `displayed_field_mismatch`, `envelope_malformed`, `key_algorithm_not_v1`, `key_algorithm_unknown`, `key_config_invalid`, `key_file_malformed`, `key_file_unreadable`, `key_fingerprint_mismatch`, `key_id_mismatch`, `key_not_prime_order`, `key_not_valid_at_signing`, `key_public_key_malformed`, `key_revoked`, `key_status_unusable`, `key_verification_ended`, `key_window_unreadable`, `lab_authority_group_inconsistent`, `lab_record_family_unsupported`, `line_algorithm_mismatch`, `line_algorithm_unknown`, `pq_missing`, `public_key_malformed`, `receipt_hash_mismatch`, `record_form_ambiguous`, `record_malformed`, `registry_duplicate_key`, `registry_missing_key`, `required_line_missing`, `signature_invalid`, `signature_malformed`, `signed_bytes_over_bound`, `signed_instant_unreadable`, `signed_metadata_missing`, `signed_payload_unreadable`, `signer_not_accepted`.

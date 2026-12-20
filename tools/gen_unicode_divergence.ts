@@ -2,8 +2,9 @@
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
 // Writes test/vectors/node/unicode-divergence.json: the canonical composition pairs this Node's ICU composes
 // that Python's unicodedata (test/vectors/python/unicode.json) does not. In those, TS
-// refuses string_not_nfc where Python accepts (the fail-closed direction). test/unicode.test.ts recomputes
-// the list and requires it equal, so a Node/ICU upgrade that moves it is caught.
+// refuses string_not_nfc where Python accepts (the fail-closed direction). The file holds one list per Unicode
+// version; a run writes the list of this Node's version and keeps the others. test/unicode.test.ts recomputes the
+// list and requires it equal to the one pinned for this Node's version, so a Node/ICU upgrade that moves it is caught.
 //   node tools/gen_unicode_divergence.ts
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -36,8 +37,13 @@ export function divergence(): Array<[number, number, number]> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const version = process.versions.unicode;
+  if (version === undefined) throw new Error("this Node has no Unicode version (built without ICU); nothing written");
   const pairs = divergence();
-  const out = { node: process.versions.node, icu: process.versions.icu, unicode: process.versions.unicode, python_unidata: "15.0.0", pairs_ts_only: pairs };
-  writeFileSync(join(ROOT, "test/vectors/node/unicode-divergence.json"), JSON.stringify(out, null, 1) + "\n");
-  console.log(`unicode ${process.versions.unicode}: ${pairs.length} pairs compose in Node but not in Python`);
+  const path = join(ROOT, "test/vectors/node/unicode-divergence.json");
+  const out = JSON.parse(readFileSync(path, "utf8"));
+  out.versions[version] = { node: process.versions.node, icu: process.versions.icu, pairs_ts_only: pairs };
+  out.versions = Object.fromEntries(Object.entries(out.versions).sort(([a], [b]) => Number(a) - Number(b)));
+  writeFileSync(path, JSON.stringify(out, null, 1) + "\n");
+  console.log(`unicode ${version}: ${pairs.length} pairs compose in Node but not in Python`);
 }

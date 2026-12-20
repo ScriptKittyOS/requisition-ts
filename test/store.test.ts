@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
-// src/store.ts: requisition-aws store.py's conditional writes, and F1's admit (requisition-aws
+// src/store.ts: requisition-aws store.py's conditional writes, and the position memory's admit (requisition-aws
 // store.py `admit` and fence.py): position memory + approval-keyed spend in one transaction,
 // committed before it returns.
 import { test, beforeEach, afterEach, mock } from "node:test";

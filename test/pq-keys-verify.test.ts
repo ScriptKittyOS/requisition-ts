@@ -173,12 +173,17 @@ test("an outcome record is reported as the caller's report, not proof the effect
 // --- Ed25519 key acceptance ----------------------------------------------------------------------------------
 import { ed25519Verify, ed25519KeyAcceptable } from "../src/keys.ts";
 
-test("Ed25519 parity: node:crypto gives Python cryptography's verdict on all 7 crafted cases (small-order, non-canonical)", () => {
+test("Ed25519: node:crypto never accepts a crafted case that Python's cryptography 41.0.7 rejects, and agrees on every key that may be used", () => {
   const v = load("python/ed25519.json");
+  assert.equal(v.cryptography, "41.0.7");
   assert.equal(v.cases.length, 7);
+  assert.equal(v.cases.filter((c: any) => !c.python_key_acceptable).length, 4);
   for (const c of v.cases) {
     const got = ed25519Verify(hex(c.public_key_hex), hex(c.signature_hex), hex(c.message_hex)) ? "accept" : "reject";
-    assert.equal(got, c.python, c.what);
+    // a key no registry uses (small order or not canonical): the answer of node:crypto differs between Node versions
+    // (22.23.2 accepts three of these four signatures, 24.24.0 and 26.15.1 none); it is never more than Python's
+    if (!c.python_key_acceptable) assert.ok(got === "reject" || c.python === "accept", `${c.what}: ${got}, Python ${c.python}`);
+    else assert.equal(got, c.python, c.what);
   }
 });
 
@@ -189,6 +194,10 @@ test("small-order and non-canonical Ed25519 keys are refused at key load (as req
     const raw = Buffer.from(c.public_key_hex, "hex");
     const r = KeyRegistry.fromBytes(keyFile([entry("k", "ed25519", raw)]), { acceptSigners: null });
     assert.equal(r.algorithm("k"), c.python_key_acceptable ? "ed25519" : null, c.what);
+    // whatever node:crypto answers, the registry verifies nothing under a key that is not acceptable
+    const message = Buffer.from(c.message_hex, "hex");
+    const signed = { signature: Buffer.from(c.signature_hex, "hex").toString("base64"), key_id: "k", signed_payload: message.toString("latin1"), receipt_hash: sha256(message) };
+    if (!c.python_key_acceptable) assert.deepEqual([r.verify(signed), r.check(signed)], [false, "key_not_prime_order"], c.what);
   }
   const identityRecord = { signature: Buffer.concat([Buffer.from("01" + "00".repeat(31), "hex"), Buffer.alloc(32)]).toString("base64"),
     key_id: "k", signed_payload: "{}", receipt_hash: sha256("{}") };

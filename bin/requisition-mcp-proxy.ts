@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
 // requisition-mcp-proxy --config <file.json> (--stdio | --http [--port N] [--host H])
-// requisition-mcp-proxy --config <file.json> --clear-catalog-mark <proxy-id> <tool>   (the operator: G2 marks)
+// requisition-mcp-proxy --config <file.json> --clear-catalog-mark <proxy-id> <tool>   (the operator: tool digest marks)
 //
 // The config (JSON):
 //   requisition: {url, credential_file, principal, keys_file, require_pq (default true), approval_base_url,

@@ -72,7 +72,7 @@ test("a property that throws on read is refused `unencodable`, not leaked as the
   assert.equal(c.encodeV4(Object.defineProperty({}, "x", { enumerable: true, get() { return 1; } })).toString(), '{"x":1}', "a getter that returns is read once");
 });
 
-test("encodeV4 names a number lexeme by what it is, whoever calls it (the text path judges lexemes first since F4, so only a direct call reaches this)", () => {
+test("encodeV4 names a number lexeme by what it is, whoever calls it (the text path judges lexemes first, so only a direct call reaches this)", () => {
   // a NumberLexeme is what the reader keeps for a number that is not a safe integer; the encoder refuses it itself
   for (const text of ["1.5", "1e5", "-0.0", "2E-3"]) refuses(() => c.encodeV4(new NumberLexeme(text)), "float_refused", text);
   for (const text of ["9007199254740992", "-9007199254740992", "1" + "0".repeat(30)]) refuses(() => c.encodeV4({ a: [new NumberLexeme(text)] }), "integer_out_of_range", text);

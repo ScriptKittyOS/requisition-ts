@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
 // The SDK flow (propose, awaitDecision, execute, reportOutcome, claim) and every check on Requisition's
-// answers: a port of requisition-aws requisition_aws/gate.py, plus F1, the relying party's own memory: every
+// answers: a port of requisition-aws requisition_aws/gate.py, plus the relying party's own memory: every
 // signed record read, after its signature checks, enters the store's position memory (a different record
 // at a held position: authority_equivocated), and `claim` is the one atomic claim (statement + the approval
 // it names) before acting on an allow. Every failure is a RequisitionError: never act.
@@ -78,7 +78,7 @@ export class StaleExecute extends RequisitionError {
   }
 }
 
-/** The relying party's own memory refuses (F1): never act on it. */
+/** The relying party's own memory refuses: never act on it. */
 export class FenceRefused extends RequisitionError {
   readonly code: string;
   constructor(code: string, message: string) {
@@ -181,7 +181,7 @@ export const ADOPT_WARNING = "adoptOpenRequests is on: a propose without a calle
   + "shared with a proxy";
 
 /** The arguments object of the demo's argument rows: {agent, session, tool, args} (tool = the act type). A v2 row
- * (G2) adds tool_digest: the digest of the tool definition the call is made under (gate.py). */
+ * adds tool_digest: the digest of the tool definition the call is made under (gate.py). */
 export function argumentsObject(agent: string, session: string, tool: string, toolArgs: unknown, toolDigest?: string | null): Json {
   const out: Json = { agent, session, tool, args: toolArgs };
   if (toolDigest !== undefined && toolDigest !== null) out.tool_digest = toolDigest;
@@ -585,9 +585,9 @@ export class Gate {
     return this.keys !== null && !this.allowClassicalOnly && this.keys.pqExpected();
   }
 
-  /** F1 _remember: only a record whose signature was checked; equivocation refuses. */
+  /** The position memory, _remember: only a record whose signature was checked; equivocation refuses. */
   private remember(envelope: Envelope): Admission {
-    if (this.keys === null) throw new RecordInvalid("no pinned key file: an unverified record is never remembered (F1); refused");
+    if (this.keys === null) throw new RecordInvalid("no pinned key file: an unverified record is never remembered; refused");
     let admission: Admission;
     try {
       admission = this.store.admit(envelope);
@@ -600,7 +600,7 @@ export class Gate {
     return admission;
   }
 
-  /** The single-use claim before acting on an allow (F1 Gate.claim), committed before it returns. */
+  /** The single-use claim before acting on an allow (Gate.claim), committed before it returns. */
   claim(decision: Decision, sanction: Sanction | null, info: Json): Admission {
     if (!Gate.releasedAllow(decision)) throw new ReleaseRefused("release_unreadable"); // only a released allow is ever claimed
     if (!this.runnable(decision)) throw new AllowExpired(decision.execNotAfter); // checked again at the claim itself

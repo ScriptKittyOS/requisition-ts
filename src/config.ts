@@ -148,7 +148,7 @@ export const SINGLE_INSTANCE_STORE = "allow_single_instance_store";
  * shared between hosts. A proxy is therefore never started on a per-instance store unseen: the configuration must say
  * `allow_single_instance_store: true` (exactly the JSON boolean). Absent or false refuses to start; any other value
  * refuses too. With a second instance that has its own store, an approval answered to one instance is refused by the
- * other (gate.ts, the release rule), and the other's single-use memory (F1) does not see this one's claims. */
+ * other (gate.ts, the release rule), and the other's single-use memory does not see this one's claims. */
 export function singleInstanceStore(cfg: unknown): void {
   const top = section(cfg, "the configuration");
   if (configSwitch(top, "the configuration", SINGLE_INSTANCE_STORE, false) !== true) {

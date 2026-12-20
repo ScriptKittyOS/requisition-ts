@@ -39,20 +39,20 @@ release file listed in `RELEASE-SHA256SUMS` (the npm package file) is published 
 file that was reviewed before the tag. The bill of materials and the attestation bundle are written by the workflow
 when it releases, so they have no reviewed digest: the attestation (step 5) covers the release file and the bill of
 materials. These steps check that, from the outside. Each step names the files it needs; all of them are attached to
-the GitHub release (`https://github.com/ScriptKittyOS/requisition-ts/releases/tag/v0.5.0`). The examples are for 0.5.0.
+the GitHub release (`https://github.com/ScriptKittyOS/requisition-ts/releases/tag/v0.5.1`). The examples are for 0.5.1.
 
 What the release holds:
 
 | File | What it is |
 |---|---|
-| `requisition-ts-0.5.0.tgz` | the release files |
+| `requisition-ts-0.5.1.tgz` | the release files |
 | `RELEASE-SHA256SUMS`, `RELEASE-SHA384SUMS` | the SHA-256 and the SHA-384 of each release file, as reviewed (also in the repository at the tag) |
 | `RELEASE-SHA256SUMS.mldsa87.json`, `RELEASE-SHA384SUMS.mldsa87.json` | the ML-DSA-87 signature of each list by the release key |
 | `RELEASE-KEY-TRANSITION.json`, `RELEASE-KEY-TRANSITION.mldsa87.json` | the statement, signed by the earlier release key, that names the release key (step 8) |
 | `RELEASE-TAG.json`, `RELEASE-TAG.mldsa87.json` | the statement that names the release tag, its commit, its tree and the SHA-384 of its files, and its ML-DSA-87 signature by the release key (step 1) |
 | `RELEASE-KEYS.json` | the release's ML-DSA-87 public keys: the release key, the earlier key with the status `retired`, and the standby key with the status `standby` |
-| `requisition-ts-0.5.0.cdx.json` | the software bill of materials (CycloneDX 1.5) |
-| `v0.5.0.provenance.sigstore.json` | the build provenance attestation (SLSA v1, Sigstore bundle) |
+| `requisition-ts-0.5.1.cdx.json` | the software bill of materials (CycloneDX 1.5) |
+| `v0.5.1.provenance.sigstore.json` | the build provenance attestation (SLSA v1, Sigstore bundle) |
 | `CHECKERS.sha256` | the manifest of the checker files the publish job ran, with the SHA-256 of each (its own SHA-256 is in the release notes and on the company's domain) |
 | `ALL-ASSETS.sha256` | the SHA-256 of every file attached to the release |
 
@@ -76,6 +76,9 @@ step 0) are published at `https://scriptkittyos.com/.well-known/release-keys.txt
 HTTPS, and each OpenPGP release key can be fetched by its fingerprint from `https://keys.openpgp.org`. The release
 notes, this file and the organisation profile are all edited through the same GitHub account; the domain is not. When
 the places disagree, trust none of them.
+
+Take the release key's value from two places that agree: the key listed in `RELEASE-KEYS.json` at the signed tag, and the
+value at `https://scriptkittyos.com/.well-known/release-keys.txt`. If the two differ, trust neither and stop.
 
 Some release files are made with the release key only when a version is released (RELEASING.md sections 1, 2 and 6):
 `RELEASE-SHA256SUMS`, `RELEASE-SHA384SUMS` and their signatures, the tag statement `RELEASE-TAG.json` and its
@@ -120,11 +123,11 @@ clone made with `--depth`), in which git would show other objects or another his
 `RELEASE-TAG.json`, `RELEASE-TAG.mldsa87.json` and `RELEASE-KEYS.json` from the release:
 
 ```sh
-git clone https://github.com/ScriptKittyOS/requisition-ts <repo> && git -C <repo> checkout v0.5.0
-test "$(git -C <repo> rev-parse HEAD)" = "$(git -C <repo> rev-parse 'v0.5.0^{commit}')"
+git clone https://github.com/ScriptKittyOS/requisition-ts <repo> && git -C <repo> checkout v0.5.1
+test "$(git -C <repo> rev-parse HEAD)" = "$(git -C <repo> rev-parse 'v0.5.1^{commit}')"
 git -C <repo> status --porcelain --untracked-files=all --ignored | (! grep .)
 python3 -I <kit>/verifier/verify_release_sums.py --mldsa <kit>/verifier/vendor/mldsa.py --keys RELEASE-KEYS.json \
-    --tag-statement RELEASE-TAG.json --tag-signature RELEASE-TAG.mldsa87.json --tag v0.5.0 --repository <repo> \
+    --tag-statement RELEASE-TAG.json --tag-signature RELEASE-TAG.mldsa87.json --tag v0.5.1 --repository <repo> \
     --expect-key e3a5a8901d97f2b6e7f4d8c9d3e56ea2ce254c6bd6415a556b9bfdabd77f98f2
 ```
 
@@ -135,7 +138,7 @@ when there is one. Both rely on the clone's git folder (`.git`) being as `git cl
 index, such as `git update-index --assume-unchanged`, hides an edited file from the third. The last must print
 `PASS: ...` and name the key above; then use the files of that clone. The repository holds the same signature file as a git note on the
 tag object (`git -C <repo> fetch origin refs/notes/release-mldsa87:refs/notes/release-mldsa87`, then
-`git -C <repo> notes --ref=release-mldsa87 show v0.5.0`). git names the commit and its tree by object ids it computes
+`git -C <repo> notes --ref=release-mldsa87 show v0.5.1`). git names the commit and its tree by object ids it computes
 with SHA-1; the statement does not rest on them alone: the tag object is named by the SHA-384 of its content, and the
 files by `tree_sha384`, computed from their bytes as git's objects hold them. A retired or standby key's
 signature on a tag is refused. Offline once cloned.
@@ -177,8 +180,8 @@ Every line must say `OK`. Offline.
 ### 4. The tag's classical signature (OpenPGP)
 
 ```sh
-git clone https://github.com/ScriptKittyOS/requisition-ts && cd requisition-ts && git checkout v0.5.0
-<kit>/.github/release/verify-tag.sh --release-signers "OPENPGP_FPRS" v0.5.0 0.5.0
+git clone https://github.com/ScriptKittyOS/requisition-ts && cd requisition-ts && git checkout v0.5.1
+<kit>/.github/release/verify-tag.sh --release-signers "OPENPGP_FPRS" v0.5.1 0.5.1
 ```
 
 `<kit>` is the copy of step 0, by its full path (the lines run in the clone; `verify-tag.sh` is the same file in the kit
@@ -202,16 +205,16 @@ fingerprint to the `verify-tag.sh` line: it then requires that statement, signed
 The publishing job attests every release file. With the GitHub CLI:
 
 ```sh
-gh attestation verify requisition-ts-0.5.0.tgz --repo ScriptKittyOS/requisition-ts \
+gh attestation verify requisition-ts-0.5.1.tgz --repo ScriptKittyOS/requisition-ts \
     --signer-workflow ScriptKittyOS/requisition-ts/.github/workflows/release.yml \
-    --source-ref refs/tags/v0.5.0 --deny-self-hosted-runners
+    --source-ref refs/tags/v0.5.1 --deny-self-hosted-runners
 ```
 
 This asks GitHub for the attestation. To check it offline, fetch the trusted root once
 (`gh attestation trusted-root > trusted_root.jsonl`) and give the bundle attached to the release:
 
 ```sh
-gh attestation verify requisition-ts-0.5.0.tgz --repo ScriptKittyOS/requisition-ts --bundle v0.5.0.provenance.sigstore.json \
+gh attestation verify requisition-ts-0.5.1.tgz --repo ScriptKittyOS/requisition-ts --bundle v0.5.1.provenance.sigstore.json \
     --custom-trusted-root trusted_root.jsonl --signer-workflow ScriptKittyOS/requisition-ts/.github/workflows/release.yml
 ```
 
@@ -223,9 +226,9 @@ Build Level 2, as GitHub describes its artifact attestations).
 The build is reproducible: the same tag and the pinned tools give the same bytes.
 
 ```sh
-git clone https://github.com/ScriptKittyOS/requisition-ts && cd requisition-ts && git checkout v0.5.0
+git clone https://github.com/ScriptKittyOS/requisition-ts && cd requisition-ts && git checkout v0.5.1
 # node 22.23.2 and npm 12.2.0 on PATH (.github/release/install-node.sh DIR and install-npm.sh DIR install them, by digest)
-.github/release/build.sh v0.5.0 ../rebuilt
+.github/release/build.sh v0.5.1 ../rebuilt
 .github/release/check-sums.sh RELEASE-SHA256SUMS ../rebuilt
 ```
 
@@ -238,12 +241,12 @@ integrity) without their install scripts.
 npm serves the same file. Its digest must be the one in `RELEASE-SHA256SUMS`:
 
 ```sh
-npm pack requisition-ts@0.5.0
+npm pack requisition-ts@0.5.1
 sha256sum --strict -c RELEASE-SHA256SUMS
 ```
 
 The release workflow publishes with npm trusted publishing, so npm records a provenance statement for the version
-(shown on the package's page on npmjs.com). In a project that installs `requisition-ts@0.5.0`, `npm audit
+(shown on the package's page on npmjs.com). In a project that installs `requisition-ts@0.5.1`, `npm audit
 signatures` checks the registry signature and that provenance statement.
 
 ### 8. If you trusted the earlier release key

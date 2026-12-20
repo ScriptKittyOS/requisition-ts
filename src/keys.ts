@@ -76,7 +76,8 @@ export function b64strict(value: unknown): Buffer | null {
   return out.toString("base64") === value ? out : null;
 }
 
-/** Ed25519 by node:crypto over a raw 32-byte key, no screening (the parity surface with Python's cryptography). */
+/** Ed25519 by node:crypto over a raw 32-byte key, no screening. Under a small-order or non-canonical key the answer differs
+ * between Node versions, so a key is used only when `ed25519KeyAcceptable` accepts it. */
 export function ed25519Verify(rawPublicKey: Uint8Array, signature: Uint8Array, message: Uint8Array): boolean {
   try {
     if (rawPublicKey.length !== 32) return false;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
-// The relying party's store: requisition-aws store.py's namespaces and API, plus F1's admit as
+// The relying party's store: requisition-aws store.py's namespaces and API, plus the position memory's admit as
 // requisition-aws has it (requisition_aws/store.py `admit`, requisition_aws/fence.py): position memory and the approval-keyed spend in
 // ONE transaction, committed before it returns.
 // Engine: node:sqlite, one kv table; WAL + synchronous=FULL, READ BACK after they are set; every mutation in BEGIN
@@ -24,7 +24,7 @@ export const STATEMENT_ALREADY_USED = "statement_already_used";
 export const APPROVAL_UNKNOWN = "approval_unknown";
 export const FILING_STALE_SECONDS = 60;
 export const NAMESPACES = ["proposals", "closed", "executes", "ran", "target_results", "positions", "evidence",
-  "statement_approvals", "approvals", "catalog_marks", "catalog_marks_cleared", "releases"] as const; // catalog_marks: G2 (requisition-aws store.py); catalog_marks_cleared: the operator's clearings (TS); releases: the first answers of nonce claims (gate.ts)
+  "statement_approvals", "approvals", "catalog_marks", "catalog_marks_cleared", "releases"] as const; // catalog_marks: the tool digest (requisition-aws store.py); catalog_marks_cleared: the operator's clearings (TS); releases: the first answers of nonce claims (gate.ts)
 export type Namespace = (typeof NAMESPACES)[number];
 const STATEMENT_TYPE = "requisition.lab.statement.v0";
 
@@ -302,7 +302,7 @@ export class Store {
     return { release_id: r.release_id, receipt_hash: r.receipt_hash, key: r.key, held_at: r.held_at };
   }
 
-  // --- F1 ------------------------------------------------------------------------------------------
+  // --- the position memory ------------------------------------------------------------------------------------------
 
   /** ONE transaction. `record`: a four-field envelope whose signature the caller has checked. The position
    * memory first (unknown: remembered; same hash: known; different: authority_equivocated, both kept as

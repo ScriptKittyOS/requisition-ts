@@ -33,6 +33,8 @@ const NOT_CODES = new Set([
   "unknown_key", "ts_lib",
   // the name of the folder npm installs packages in
   "node_modules",
+  // the Hex package name of the Elixir receipt verifier (README "Install": the names this project publishes under)
+  "requisition_receipt_verifier",
 ]);
 
 test("the README's list of this package's codes is the code table's rows for ts_lib", () => {

@@ -2,7 +2,7 @@
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
 // The MCP proxy core, transport-independent: holds every tools/call
 // of a registered tool, proposes, answers "awaiting approval" while pending, refuses with the SIGNED
-// refusal, and forwards upstream only on a checked allow, after the single-use claim (F1 admit) is
+// refusal, and forwards upstream only on a checked allow, after the single-use claim (admit) is
 // committed. From the moment a call is forwarded the proxy never says the tool did not run.
 // An allow is forwarded only when it is RELEASED (gate.ts): Requisition's answer said `replayed: false`, or this
 // proxy's own store already held the release. An exact retry answered to another instance (its own store) is refused.
@@ -229,7 +229,7 @@ export class McpProxy {
     this.tools = { at: performance.now(), ttlMs: ttl, byName };
   }
 
-  // --- G2: the tool-definition binding (requisition-aws catalog.py / interceptor.py) -----------
+  // --- the tool-definition binding (requisition-aws catalog.py / interceptor.py) -----------
 
   /** Keyed by proxy id, tool AND pin: a re-pin (a new registration) is not blocked by the old pin's mark. */
   private markKey(toolName: string, pin: string | null): string {
@@ -414,7 +414,7 @@ export class McpProxy {
     const store = gate.store;
     const meta: Json = {};
     try {
-      const refused = await this.catalogRefusal(binding, true); // G2: before anything is proposed, on the CURRENT listing
+      const refused = await this.catalogRefusal(binding, true); // before anything is proposed, on the CURRENT listing
       if (refused !== null) {
         return McpProxy.error(`tool ${JSON.stringify(name)} is refused (${refused}): its listed definition is not the registered one; nothing was proposed`,
           { status: "refused", code: refused });
@@ -525,7 +525,7 @@ export class McpProxy {
       return McpProxy.error("the approved arguments cannot be read back; the tool did not run (fail closed)", meta);
     }
     try {
-      // G2 recompute-now: the definition as the upstream lists it NOW, just before the claim and the forward
+      // recompute-now: the definition as the upstream lists it NOW, just before the claim and the forward
       const binding = this.o.registry.get(name);
       const drift = binding ? await this.catalogRefusal(binding, true) : null;
       if (drift !== null) {
@@ -613,7 +613,7 @@ export class McpProxy {
   }
 }
 
-/** The operator's clearing of catalog marks (G2): every mark of `proxyId` and `tool`, under
+/** The operator's clearing of catalog marks: every mark of `proxyId` and `tool`, under
  * any pin, moves to catalog_marks_cleared as an append-only record (every clear kept, in order). an earlier requisition-aws said "an operator clears it"
  * and ships no command. Nothing is approved by clearing: the next listing or call re-checks the
  * CURRENT definition and re-marks a tool that is still drifted. Returns how many marks were cleared. */

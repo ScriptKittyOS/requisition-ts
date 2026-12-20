@@ -326,7 +326,7 @@ def main(argv):
     key_acceptable = [{"public_key_hex": e.hex(), "python": rkeys.ed25519_key_acceptable(e)} for e in encodings]
     ed25519 = {"cryptography": cryptography.__version__, "cases": ed_cases, "key_acceptable": key_acceptable}
 
-    # --- 7. G2 (catalog.py): tool digests, pinned digests, the v2 refund scenario ---------------
+    # --- 7. the tool digest (catalog.py): tool digests, pinned digests, the v2 refund scenario ---------------
     from requisition_aws import catalog
     defs = [
         # the fake upstream's refund tool (test/support/fake-upstream.ts TOOLS[0]); a test pins them equal

@@ -29,6 +29,8 @@ import { call } from "./support/proxy-harness.ts";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const VECTORS = join(ROOT, "test", "vectors", "plaintext_hosts_vectors.v1.json");
 const defaults = tls.getCACertificates("default");
+// Node 22.18.0 does not have tls.setDefaultCACertificates: the one test about that call says which case this Node is
+const setDefaultStore = (tls as { setDefaultCACertificates?: (certs: readonly string[]) => void }).setDefaultCACertificates;
 const CALL = { jsonrpc: "2.0", id: "u1", method: "tools/call", params: { name: "t", arguments: {} } };
 
 let dir: string;
@@ -64,7 +66,7 @@ before(() => {
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
 afterEach(() => {
-  tls.setDefaultCACertificates(defaults);
+  setDefaultStore?.(defaults);
   delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
 });
 
@@ -121,13 +123,15 @@ test("an https MCP upstream verifies the certificate even with NODE_TLS_REJECT_U
   } finally { server.close(); }
 });
 
-test("the default store is not changed by tls.setDefaultCACertificates: the named setting is the only way in", async () => {
+test(setDefaultStore ? "the default store is not changed by tls.setDefaultCACertificates: the named setting is the only way in"
+  : "this Node has no tls.setDefaultCACertificates: the named setting is the only way in", async () => {
   const { server, url } = await serve();
   try {
-    tls.setDefaultCACertificates([readFileSync(caFile, "utf8")]);
+    if (setDefaultStore) setDefaultStore([readFileSync(caFile, "utf8")]);
+    else assert.equal("setDefaultCACertificates" in tls, false, "the call is absent, not only unusable");
     assert.match(await outcome(() => client(url).keys()), /^REFUSED/);
     assert.match(await outcome(() => upstream(url).request(CALL)), /^REFUSED/);
-    tls.setDefaultCACertificates(defaults);
+    setDefaultStore?.(defaults);
     assert.equal(await outcome(() => client(url, { caFile }).keys()), "CONNECTED");
     assert.equal(await outcome(() => upstream(url, { caFile }).request(CALL)), "CONNECTED");
   } finally { server.close(); }

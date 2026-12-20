@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
-// Tool -> act type registry (requisition-aws registry.py). A tool not registered is denied. G2: a v2 act
+// Tool -> act type registry (requisition-aws registry.py). A tool not registered is denied. A v2 act
 // type's display_schema pins the approved tool digests; `pin` is the digest THIS form sends (one enum value is its
 // own pin, several need one named, a pin outside the enum refuses). The approval names the act type, not the tool, so
 // one act type is reached through one tool: a second tool name on an act type already bound is refused.

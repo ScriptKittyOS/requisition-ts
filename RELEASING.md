@@ -56,8 +56,9 @@ the release path that the check does not admit is a change to the check, reviewe
 Before anything below is signed, the tools that make, wrap and check what the release key signs are reviewed and
 taken out of the tree. Run the review of section 3 first (every change since the last release to the workflow, the
 manifest and each file it lists, read line by line) and note the manifest's SHA-256 it prints. Then copy the files the
-manifest lists, from the commit to release as git holds it, into a folder outside the tree and check them against the
-manifest. Every command of sections 1, 2, 6, 7 and 9 that makes a statement for the release key to sign, wraps what
+manifest lists into a folder outside the tree and check them against the manifest: first the files of this repository, as
+git holds them in the commit to release, then the files of the npm packages the checker uses, which this repository does
+not hold. Every command of sections 1, 2, 6, 7 and 9 that makes a statement for the release key to sign, wraps what
 it signs or checks its signature (`wrap_release_signature.py` and `verify-release-sums.mjs`) runs those copies (`$T`), never a file of
 the checkout: a change merged after the review cannot choose the bytes the key signs or the check that passes them.
 The build (`build.sh`) and the check of the tag's OpenPGP signature (`verify-tag.sh`) run from the checkout, as the commands
@@ -68,9 +69,29 @@ T=$(cd .. && pwd)/release-tools-V
 mkdir "$T"
 git show HEAD:.github/release/CHECKERS.sha256 > "$T/CHECKERS.sha256"
 sha256sum < "$T/CHECKERS.sha256"        # must be the SHA-256 the review of section 3 printed
-cut -c67- "$T/CHECKERS.sha256" | while IFS= read -r f; do
+grep -v '  node_modules/' "$T/CHECKERS.sha256" > "$T/CHECKERS.files"
+cut -c67- "$T/CHECKERS.files" | while IFS= read -r f; do
   mkdir -p "$T/$(dirname "$f")"
-  case $f in node_modules/*) cp "$f" "$T/$f" ;; *) git show "HEAD:$f" > "$T/$f" ;; esac
+  git show "HEAD:$f" > "$T/$f"
+done
+(cd "$T" && sha256sum --strict --quiet -c CHECKERS.files) && echo "files: PASS"
+```
+
+It must print `files: PASS`; stop when it does not. Only then install the packages (npm 12.2.0), as the publish job does:
+never in the checkout, where its own `.npmrc` would decide what npm runs, but in a new folder that holds only the checker's
+`package.json` and `package-lock.json`, the copies just checked, with empty npm configuration files and without install
+scripts. npm checks each package against the SHA-512 the lock names; the manifest then checks each file:
+
+```sh
+mkdir "$T-deps"
+cp "$T/.github/release/checker-deps/package.json" "$T/.github/release/checker-deps/package-lock.json" "$T-deps/"
+: > "$T-deps/npm-userconfig"
+: > "$T-deps/npm-globalconfig"
+(cd "$T-deps" && npm_config_userconfig="$T-deps/npm-userconfig" npm_config_globalconfig="$T-deps/npm-globalconfig" \
+  npm ci --ignore-scripts --allow-git=none --allow-remote=none --allow-file=none --allow-directory=none --no-audit --no-fund)
+cut -c67- "$T/CHECKERS.sha256" | grep '^node_modules/' | while IFS= read -r f; do
+  mkdir -p "$T/$(dirname "$f")"
+  cp "$T-deps/$f" "$T/$f"
 done
 (cd "$T" && sha256sum --strict --quiet -c CHECKERS.sha256) && echo "tools: PASS"
 ```

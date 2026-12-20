@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Sudo Apt Holdings LLC (Script Kitty OS & Labs)
-// G2, the tool-definition digest (the rug-pull refusal): a port of requisition-aws requisition_aws/catalog.py.
+// The tool-definition digest (the rug-pull refusal): a port of requisition-aws requisition_aws/catalog.py.
 // tool_digest = lower-case hex SHA-384 of CanonicalPayload v3 (the act hash's own encoder) over the
 // definition's present members among name, title, description, inputSchema, outputSchema, annotations (MCP Tool).
 // A definition the encoder cannot encode (a float anywhere) has NO digest: catalog_unencodable (fail closed).

@@ -44,7 +44,9 @@ const WORKFLOW = new RegExp([
   "\\bLO" + "W [0-9]", "\\brul" + "ing\\b", "R-" + "SDK", "(?<![A-Za-z])[Rr][Ss]" + "[Dd][Kk](?![A-Za-z])",
   // how the project speaks of merging a change and of a group of changes
   "\\b[Ll][Aa][Nn]" + "[Dd](?:[Ii][Nn][Gg]|[Ee][Dd])\\b", "\\b[Ss][Ee][Rr]" + "[Ii][Ee][Ss]\\b",
-  // the monolith's verifier wording census: tracker ids and finding ids
+  // the private server tree named as one block (a public text says what the server does, not what it is called inside)
+  "[Mm][Oo][Nn][Oo]" + "[Ll][Ii][Tt][Hh]",
+  // the project's verifier wording census: tracker ids and finding ids
   "\\b(SC" + "R|RE" + "Q|PLA" + "T)-[0-9]+\\b", "\\b[F" + "C]-[0-9]+\\b",
   // a numbered round of the work, a shape named after the one who reviewed it, a vector by the specification's own number
   "\\b[Rr][Oo]" + "[Uu][Nn][Dd][- ][0-9]+\\b", "[Rr][Ee][Vv][Ii][Ee]" + "[Ww][Ee][Rr]'[Ss]", "\\bV-[0-9]+" + "-[0-9]+\\b",
@@ -104,6 +106,9 @@ const PUBLIC_COMMITS: Record<string, string> = {
   "4872235e": "this repository's public tag v0.4.0: the commit it names (VERSIONS)",
   "da47ad02": "this repository's public tag v0.4.0: the tag object (VERSIONS)",
   "f3776791": "this repository's public tag v0.4.0: the tree of its commit (VERSIONS)",
+  "82cd4ca1": "this repository's public tag v0.5.0: the commit it names (VERSIONS)",
+  "e437ebfe": "this repository's public tag v0.5.0: the tag object (VERSIONS)",
+  "82839c05": "this repository's public tag v0.5.0: the tree of its commit (VERSIONS)",
 };
 const NAMED_NOT_A_COMMIT = /(?:requisition_aws tree: `|"requisition_aws_tree": "|PINNED_TREE = "|[Ss][Hh][Aa]-?256:? )$/;
 const NOT_A_COMMIT_WORDS = new Set(["ed25519"]);
@@ -177,20 +182,32 @@ function tracked(): string[] {
   return out.toString("utf8").split("\0").filter((name) => name !== "").sort();
 }
 
+// The bytes as UTF-8 text, or, when they are not UTF-8, as Latin-1, which never fails and keeps every ASCII character in
+// place, so a census still reads a path or a word in a file of another encoding.
+function decode(bytes: Buffer): { text: string; utf8: boolean } {
+  try {
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), utf8: true };
+  } catch {
+    return { text: bytes.toString("latin1"), utf8: false };
+  }
+}
+
 function* texts(): Generator<[string, string]> {
   for (const name of tracked()) {
     const path = join(ROOT, name);
     if (!existsSync(path) || !statSync(path).isFile()) continue;
-    const bytes = readFileSync(path);
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      continue; // not UTF-8 text (a U+FFFD the file itself holds, as this line does: �, is text, and is read)
-    }
-    yield [name, text];
+    yield [name, decode(readFileSync(path)).text]; // a U+FFFD the file itself holds, as this line does: �, is text, and is read
   }
 }
+
+function trackedNotUtf8(): string[] {
+  return tracked().filter((name) => existsSync(join(ROOT, name)) && statSync(join(ROOT, name)).isFile() &&
+    !decode(readFileSync(join(ROOT, name))).utf8);
+}
+
+// Tracked files that are not UTF-8 text (each with its reason). Empty: every tracked file of this repository is UTF-8. A
+// file that is not UTF-8 is read through Latin-1 by every census here, and fails the test below unless it is named here.
+const NAMED_BINARY: Record<string, string> = {};
 
 function linesMatching(pattern: RegExp, exempt: (name: string) => boolean = () => false, drop?: RegExp): string[] {
   const hits: string[] = [];
@@ -209,6 +226,19 @@ test("the census reads the tracked files", () => {
   assert.ok(names.includes("test/no-machine-paths.test.ts") && names.includes("src/gate.ts"), "git ls-files did not list the tree");
 });
 
+test("every tracked file is UTF-8 text or a named binary", () => {
+  assert.deepEqual(trackedNotUtf8().filter((name) => !(name in NAMED_BINARY)), []);
+  assert.deepEqual(Object.keys(NAMED_BINARY).filter((name) => !trackedNotUtf8().includes(name)), []);
+});
+
+test("a file that is not UTF-8 is read by the census, not skipped", () => {
+  const planted = Buffer.concat([Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x20, 0xff, 0x20]), Buffer.from("/ho" + "me/someone/x\n")]);
+  const { text, utf8 } = decode(planted);
+  assert.equal(utf8, false);
+  assert.ok(HOME_PATH.test(text), "a Latin-1 file with a home path is read and refused");
+  assert.deepEqual(decode(Buffer.from("caf\u00e9 \ufffd", "utf8")), { text: "caf\u00e9 \ufffd", utf8: true });
+});
+
 test("every tracked UTF-8 text file is read, one holding U+FFFD included (this file holds one)", () => {
   const read = new Set([...texts()].map(([name]) => name));
   assert.ok(read.has("test/no-machine-paths.test.ts"), "this file was not read");
@@ -225,6 +255,40 @@ test("no tracked file names a private working folder", () => {
 
 test("no tracked file speaks the internal workflow", () => {
   assert.deepEqual(linesMatching(WORKFLOW, (name) => name in WORKFLOW_EXEMPT, WORKFLOW_DROP), []);
+});
+
+// a finding or round label of the project's review work: the letter F or G and digits (a small letter may follow), or the
+// same after "pre-". A run of 40 or more base64 characters (a digest, a signature, a proof: random bytes, in which a label
+// occurs by chance between two slashes) is not read, nor is a mutant id of tools/run_mutants.ts (a name of its table).
+const LABEL = new RegExp("\\b(?:pre-)?[F" + "G][0-9]+[a-z]?\\b");
+const LABEL_DROP = new RegExp(["[A-Za-z0-9+/_-]{40,}={0,2}", '\\{ id: "[F' + 'G][0-9]+"'].join("|"), "g");
+// Text this repository does not author, so the label census does not read it (each with its reason).
+const LABEL_EXEMPT: Record<string, string> = {
+  "test/vectors/canonical_v4/negative/cases.jsonl": "a byte copy of the public canonical v4 vectors (its PROVENANCE.md): a hexadecimal byte value in a description, not a label",
+};
+
+test("no tracked file carries a finding label", () => {
+  assert.deepEqual(linesMatching(LABEL, (name) => name in LABEL_EXEMPT, LABEL_DROP), []);
+});
+
+test("the label census finds a label and keeps a mutant id", () => {
+  for (const line of ["see (F" + "1)", "the pre-" + "G" + "1 limit", "G" + "2: the digest", "F" + "1b: the chain"]) {
+    assert.ok(LABEL.test(line.replace(LABEL_DROP, "")), line);
+  }
+  for (const line of ['  { id: "G' + '2", file: "src/catalog.ts"', "id F" + "-1", "FG1", "XG1"]) {
+    assert.ok(!LABEL.test(line.replace(LABEL_DROP, "")), line);
+  }
+  // A bare two-character hexadecimal byte written alone (an F and a digit) DOES match: the census cannot
+  // tell it from a label, which is why the canonical v4 vectors (a byte copy that names such bytes) are exempt
+  // by name above.
+  assert.ok(LABEL.test(("a byte F" + "0 overwritten").replace(LABEL_DROP, "")));
+});
+
+test("the label exemptions are exact: each entry is tracked and would match", () => {
+  const read = new Map(texts());
+  for (const name of Object.keys(LABEL_EXEMPT)) {
+    assert.ok(read.has(name) && read.get(name)!.split("\n").some((line) => LABEL.test(line.replace(LABEL_DROP, ""))), name);
+  }
 });
 
 test("no tracked file names a private commit", () => {
@@ -402,6 +466,7 @@ const KEPT_PATHS: Record<string, string> = {
   ["tests/vecto" + "rs/intake/intake.json"]: "a file of the public requisition-aws repository (test/vectors/python/PROVENANCE.md)",
   ["/usr/bi" + "n/env"]: "the system's env, in the first line of a program",
   ["dist/bi" + "n/requisition-mcp-proxy.js"]: "this repository's own program as the build writes it (package.json)",
+  ["too" + "ls/derive-needs.py"]: "a program of the offline verifier kit, named by the corpus README and tools/build.py",
   ["too" + "ls/call"]: "a method name of the Model Context Protocol",
   ["too" + "ls/list"]: "a method name of the Model Context Protocol",
 };
